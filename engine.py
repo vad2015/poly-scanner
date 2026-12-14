@@ -94,3 +94,24 @@ def get_clob_ask(token_id):
             return float(asks[0]["price"]), float(asks[0]["size"])
     except Exception: pass
     return None, 0.0
+TG_API = P + "api" + D + "telegram" + D + "org" + S + "bot"
+
+def send_tg_msg(token, chat_id, text):
+    if not token or not chat_id: return False
+    try:
+        r = requests.post(f"{TG_API}{token}/sendMessage", json={"chat_id": chat_id, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}, timeout=8)
+        return r.status_code == 200
+    except Exception: return False
+
+def get_deribit_chains(sym):
+    try:
+        r = requests.get(f"{DERIBIT}/get_book_summary_by_currency", params={"currency": sym, "kind": "option"}, timeout=6).json()
+        exps = {}
+        for it in r.get("result", []):
+            pts = it.get("instrument_name", "").split("-")
+            if len(pts) != 4 or pts[3] != "C": continue
+            b, a, u = float(it.get("bid_price") or 0), float(it.get("ask_price") or 0), float(it.get("underlying_price") or 0)
+            if b > 0 and a > 0 and u > 0:
+                exps.setdefault(pts[1], {})[float(pts[2])] = ((b + a) / 2.0) * u
+        return exps
+    except Exception: return {}
