@@ -8,7 +8,7 @@ def scan_call_spreads(spots, budget=200.0):
     for sym, full_nm, step, dec in [("BTC", "bitcoin", 0.01, 2), ("ETH", "ethereum", 0.1, 1)]:
         sp = spots[sym][0]
         try:
-            r = requests.get(f"{DERIBIT}/get_book_summary_by_currency", params={"currency": sym, "kind": "option"}, timeout=8).json()
+            r = requests.get(f"{DERIBIT}/get_book_summary_by_currency", params={"currency": sym, "kind": "option"}, timeout=6).json()
             exps = {}
             for it in r.get("result", []):
                 pts = it.get("instrument_name", "").split("-")
@@ -20,14 +20,14 @@ def scan_call_spreads(spots, budget=200.0):
         if not exps: continue
 
         try:
-            evs = requests.get(f"{POLY}/events?active=true&closed=false&tag_slug=crypto-prices&order=volume24hr&ascending=false&limit=60", timeout=8).json()
+            evs = requests.get(f"{POLY}/events?active=true&closed=false&tag_slug=crypto-prices&order=volume24hr&ascending=false&limit=40", timeout=6).json()
         except Exception: evs = []
         for ev in (evs if isinstance(evs, list) else []):
             tl, slug = ev.get("title", "").lower(), ev.get("slug", "")
             if full_nm not in tl or "above" not in tl: continue
             try: edt = datetime.fromisoformat(ev.get("endDate", "").replace("Z", "+00:00"))
             except Exception: continue
-            if (edt - now).total_seconds() <= 3600: continue
+            if not (3600 < (edt - now).total_seconds() <= 35 * 86400): continue
             best_e = min(exps.keys(), key=lambda e: abs((datetime.strptime(e, "%d%b%y").replace(tzinfo=timezone.utc) - edt).days))
             if abs((datetime.strptime(best_e, "%d%b%y").replace(tzinfo=timezone.utc) - edt).days) > 3: continue
             calls = exps[best_e]
@@ -38,7 +38,7 @@ def scan_call_spreads(spots, budget=200.0):
                 mt = re.search(r"above\s*\$?([\d,.]+)", m.get("question", ""), re.I)
                 if not mt: continue
                 t = float(mt.group(1).replace(",", ""))
-                if t not in strikes: continue
+                if t not in strikes or not (0.80 * sp <= t <= 1.25 * sp): continue
                 idx = strikes.index(t)
                 ids = json.loads(m.get("clobTokenIds", "[]"))
                 if len(ids) < 2: continue
@@ -46,7 +46,7 @@ def scan_call_spreads(spots, budget=200.0):
                 na, _ = get_clob_ask(ids[1])
                 if not (ya and na): continue
 
-                if idx > 0:
+                if idx > 0 and 0.05 <= na <= 0.95:
                     k1, k2 = strikes[idx - 1], t
                     w, sc = k2 - k1, calls[k1]["ask"] - calls[k2]["bid"]
                     if sc > 0:
@@ -61,7 +61,7 @@ def scan_call_spreads(spots, budget=200.0):
                             if prof > 0: found.append((roi, sym, f"{t:g} NO", best_e, f"Bull Call {k1:g}/{k2:g}", tot, prof, roi, card, f"{WEB}/{slug}"))
                             elif roi >= -5.0: near.append((roi, sym, f"{t:g} NO", best_e, f"Bull Call {k1:g}/{k2:g}", tot, prof, roi, card, f"{WEB}/{slug}"))
 
-                if idx < len(strikes) - 1:
+                if idx < len(strikes) - 1 and 0.05 <= ya <= 0.95:
                     k1, k2 = t, strikes[idx + 1]
                     w, cr = k2 - k1, calls[k1]["bid"] - calls[k2]["ask"]
                     if cr > 0:
