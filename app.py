@@ -133,41 +133,45 @@ with t7:
     hc1, hc2, hc3, hc4, hc5 = st.columns(5)
     h_coin = hc1.selectbox("Актив", [c[1] for c in COINS])
     h_budget = hc2.number_input("Бюджет угоди", min_value=10.0, value=100.0, step=10.0)
-h_p = hc3.number_input("Ціна No / Yes", min_value=0.01, max_value=0.99, value=0.91, step=0.01, format="%.3f")
-h_t = hc4.number_input("Ціль Polymarket T", min_value=0.1, value=60000.0 if h_coin=="BTC" else (2000.0 if h_coin=="ETH" else 80.0), step=1.0)
-h_k = hc5.number_input("Страйк біржі K", min_value=0.1, value=55000.0 if h_coin=="BTC" else (1850.0 if h_coin=="ETH" else 71.0), step=1.0)
-hc6, _ = st.columns([1, 3])
-h_ask = hc6.number_input("Ask опціону", min_value=0.01, value=380.0 if h_coin=="BTC" else (12.0 if h_coin=="ETH" else 0.70), step=0.1)
-corridor = abs(h_t - h_k)
-step_lot = {"BTC": 0.01, "ETH": 0.1, "SOL": 1.0, "XRP": 10.0, "BNB": 0.1, "DOGE": 100.0, "HYPE": 1.0}[h_coin]
-sp_now = spots[h_coin][0]
-if corridor > 0:
-idx = h_p + (h_ask / corridor)
-exact_c = (h_budget / idx) / corridor
-lots_up = max(step_lot, round((int(exact_c / step_lot) + (1 if exact_c % step_lot > 0 else 0)) * step_lot, 2))
-opt_cost, bet_usd = round(lots_up * h_ask, 2), round(max(h_budget - round(lots_up * h_ask, 2), 0), 2)
-shares_no, fee_bybit = bet_usd / h_p, round(sp_now * 0.0003 * lots_up, 2)
-st.info(f"Індекс = {idx:.4f} | Коридор: {USD}{corridor:,.2f} | Нога біржі: {lots_up} лотів ({USD}{opt_cost:.2f}) | Нога Polymarket: {USD}{bet_usd:.2f} ({shares_no:.1f} акцій) | Флет: {shares_no - h_budget - fee_bybit:+.2f} | Пробій: {(lots_up * corridor) - h_budget - fee_bybit:+.2f}")
+    h_p = hc3.number_input("Ціна No / Yes", min_value=0.01, max_value=0.99, value=0.91, step=0.01, format="%.3f")
+    h_t = hc4.number_input("Ціль Polymarket T", min_value=0.1, value=60000.0 if h_coin=="BTC" else (2000.0 if h_coin=="ETH" else 80.0), step=1.0)
+    h_k = hc5.number_input("Страйк біржі K", min_value=0.1, value=55000.0 if h_coin=="BTC" else (1850.0 if h_coin=="ETH" else 71.0), step=1.0)
+    hc6, _ = st.columns([1, 3])
+    h_ask = hc6.number_input("Ask опціону", min_value=0.01, value=380.0 if h_coin=="BTC" else (12.0 if h_coin=="ETH" else 0.70), step=0.1)
+    corridor = abs(h_t - h_k)
+    step_lot = {"BTC": 0.01, "ETH": 0.1, "SOL": 1.0, "XRP": 10.0, "BNB": 0.1, "DOGE": 100.0, "HYPE": 1.0}[h_coin]
+    sp_now = spots[h_coin][0]
+    if corridor > 0:
+        idx = h_p + (h_ask / corridor)
+        exact_c = (h_budget / idx) / corridor
+        lots_up = max(step_lot, round((int(exact_c / step_lot) + (1 if exact_c % step_lot > 0 else 0)) * step_lot, 2))
+        opt_cost, bet_usd = round(lots_up * h_ask, 2), round(max(h_budget - round(lots_up * h_ask, 2), 0), 2)
+        shares_no, fee_bybit = bet_usd / h_p, round(sp_now * 0.0003 * lots_up, 2)
+        st.info(f"**Індекс = {idx:.4f}** | Коридор: **{USD}{corridor:,.2f}** | Нога біржі: **{lots_up} лотів ({USD}{opt_cost:.2f})** | Нога Polymarket: **{USD}{bet_usd:.2f} ({shares_no:.1f} акцій)** | Флет: **{shares_no - h_budget - fee_bybit:+.2f}** | Пробій: **{(lots_up * corridor) - h_budget - fee_bybit:+.2f}**")
+
 with t8:
-st.markdown("#### 📒 Журнал активних позицій (автоматично коригує вільний банк для ¼ Келлі)")
-pc1, pc2, pc3, pc4 = st.columns([2.2, 1, 1.2, 1])
-p_name = pc1.text_input("Подія та напрямок", placeholder="Напр. XRP дотик $0.80 YES")
-p_usd = pc2.number_input("Вкладено (USD)", min_value=1.0, value=10.0, step=1.0)
-p_exp = pc3.date_input("Дата закриття")
-pc4.write("")
-if pc4.button("➕ Додати", use_container_width=True) and p_name:
-st.session_state.portfolio.append({"name": p_name, "usd": p_usd, "exp": str(p_exp)})
-st.rerun()
-if st.session_state.portfolio:
-for idx_p, item in enumerate(st.session_state.portfolio):
-d_rem = (datetime.strptime(item["exp"], "%Y-%m-%d").date() - datetime.now(timezone.utc).date()).days
-theta_tip = "🔥 Пора фіксувати прибуток по Theta!" if 0 <= d_rem <= 6 else f"залишилось {d_rem} дн."
-col_a, col_b = st.columns([5, 1])
-col_a.write(f"{idx_p+1}. {item['name']} — {USD}{item['usd']:.2f} (до {item['exp']}, {theta_tip})")
-if col_b.button("✖ Закрити", key=f"del_{idx_p}"):
-st.session_state.portfolio.pop(idx_p)
-st.rerun()
-else: st.info("Поки що активних угод у журналі немає — увесь депозит вільний.")
+    st.markdown("#### 📒 Журнал активних позицій (автоматично коригує вільний банк для 1/4 Келлі)")
+    pc1, pc2, pc3, pc4 = st.columns([2.5, 1, 1.2, 1])
+    p_name = pc1.text_input("Подія та напрямок", placeholder="Напр. XRP дотик $0.80 YES")
+    p_usd = pc2.number_input("Вкладено (USD)", min_value=1.0, value=10.0, step=1.0)
+    p_exp = pc3.date_input("Дата закриття")
+    pc4.write("")
+    if pc4.button("➕ Додати", use_container_width=True) and p_name:
+        st.session_state.portfolio.append({"name": p_name, "usd": p_usd, "exp": str(p_exp)})
+        st.rerun()
+    if st.session_state.portfolio:
+        for idx_p, item in enumerate(st.session_state.portfolio):
+            d_rem = (datetime.strptime(item["exp"], "%Y-%m-%d").date() - datetime.now(timezone.utc).date()).days
+            theta_tip = "🔥 Пора фіксувати прибуток по Theta!" if 0 <= d_rem <= 6 else f"залишилось {d_rem} дн."
+            col_a, col_b = st.columns([4, 1])
+            col_a.write(f"**{idx_p+1}. {item['name']}** — **{USD}{item['usd']:.2f}** (до {item['exp']}, *{theta_tip}*)")
+            if col_b.button("✖ Закрити", key=f"del_{idx_p}"):
+                st.session_state.portfolio.pop(idx_p)
+                st.rerun()
+    else:
+        st.info("Поки що активних угод у журналі немає — увесь депозит вільний.")
+
 with t9:
-st.markdown(KB_FULL)
+    st.markdown(KB_FULL)
+
 if sound_on and found_green: play_alert()
