@@ -18,7 +18,7 @@ def scan_arb_pairs(spots, iv_b=0.67, iv_e=0.71):
     except Exception: evs = []
     if isinstance(evs, list):
         for ev in evs:
-            tl = ev.get("title", "").lower()
+            tl, slug = ev.get("title", "").lower(), ev.get("slug", "")
             if not any(w in tl for w in ("above", "below", "hit", "reach", "dip")): continue
             sym = next((v for k, v in NAMES.items() if re.search(rf"\b{k}\b", tl)), None)
             if not sym or sym not in spots: continue
@@ -43,7 +43,7 @@ def scan_arb_pairs(spots, iv_b=0.67, iv_e=0.71):
                     t_key = (sym, round(st_val, 2), edt.date(), is_up)
                     if t_key not in seen:
                         seen.add(t_key)
-                        targets.append((sym, sp, iv, days, st_val, round(1.0 - bid, 3), round(ask, 3), is_up, is_ot, f"{edt.day} {MON_UA.get(edt.strftime('%b'), '')}"))
+                        targets.append((sym, sp, iv, days, st_val, round(1.0 - bid, 3), round(ask, 3), is_up, is_ot, f"{edt.day} {MON_UA.get(edt.strftime('%b'), '')}", slug))
 
     for cid, sym, pair, slug, dv, beta, full_nm in COINS:
         c_tgs = [t for t in targets if t[0] == sym]
@@ -58,25 +58,24 @@ def scan_arb_pairs(spots, iv_b=0.67, iv_e=0.71):
                         if 2.0 <= dl <= 45.0: opts.append((pts[3], float(pts[2]), ap * up, pts[1], "Deribit", dl))
             except Exception: pass
         if not opts:
-            _, sp, iv, days, _, _, _, _, _, _ = c_tgs[0]
+            _, sp, iv, days, _, _, _, _, _, _, _ = c_tgs[0]
             step = 1000 if sp > 10000 else (50 if sp > 500 else (5 if sp > 20 else (0.5 if sp > 2 else 0.05)))
             for mult in range(-6, 7):
                 ks = round(round(sp / step) * step + mult * step, 4)
                 if ks > 0:
                     opts.append(("C", ks, bs_opt(sp, ks, iv, days, True) * 1.05, f"{days:.0f}д", "Модель", days))
                     opts.append(("P", ks, bs_opt(sp, ks, iv, days, False) * 1.05, f"{days:.0f}д", "Модель", days))
-        for _, sp, iv, days, tv, p_no, p_yes, is_up, is_ot, dt_s in c_tgs:
+        for _, sp, iv, days, tv, p_no, p_yes, is_up, is_ot, dt_s, ev_slug in c_tgs:
             need_no = "C" if is_up else "P"
             for ot_c, kv, ask_u, ex_s, src, dl in opts:
-                if dl < (days - 0.5): continue
+                if dl < (days - 0.5) or ask_u < 0.03: continue
                 if 0.50 <= p_no <= 0.97 and ot_c == need_no and ((is_up and kv < tv) or (not is_up and kv > tv)):
                     idx = p_no + (ask_u / abs(tv - kv))
                     if 0.90 <= idx <= 1.05:
                         arr, onm = ("↑" if is_up else "↓"), ("Call" if is_up else "Put")
-                        pairs.append((idx, sym, arr, tv, f"No {p_no*100:.0f}¢ ({dt_s})", f"{onm} {USD}{kv:,.2f} ({ex_s})", ask_u, src, f"{sym} {arr} {USD}{tv:,.2f}: No {p_no*100:.0f}¢ + {onm} {USD}{kv:,.2f} ({USD}{ask_u:,.2f} {src}) -> {idx:.3f}"))
+                        pairs.append((idx, sym, arr, tv, f"No {p_no*100:.0f}¢ ({dt_s})", f"{onm} {USD}{kv:,.2f} ({ex_s})", ask_u, src, f"{sym} {arr} {USD}{tv:,.2f}: No {p_no*100:.0f}¢ + {onm} {USD}{kv:,.2f} ({USD}{ask_u:,.2f} {src}) -> {idx:.3f}", f"{WEB}/{ev_slug}"))
                 if (not is_ot) and is_up and 0.50 <= p_yes <= 0.97 and ot_c == "P" and kv > tv:
                     idx = p_yes + (ask_u / abs(kv - tv))
                     if 0.90 <= idx <= 1.05:
-                        pairs.append((idx, sym, "↑", tv, f"Yes {p_yes*100:.0f}¢ ({dt_s})", f"Put {USD}{kv:,.2f} ({ex_s})", ask_u, src, f"{sym} ↑ {USD}{tv:,.2f}: Yes {p_yes*100:.0f}¢ + Put {USD}{kv:,.2f} ({USD}{ask_u:,.2f} {src}) -> {idx:.3f}"))
+                        pairs.append((idx, sym, "↑", tv, f"Yes {p_yes*100:.0f}¢ ({dt_s})", f"Put {USD}{kv:,.2f} ({ex_s})", ask_u, src, f"{sym} ↑ {USD}{tv:,.2f}: Yes {p_yes*100:.0f}¢ + Put {USD}{kv:,.2f} ({USD}{ask_u:,.2f} {src}) -> {idx:.3f}", f"{WEB}/{ev_slug}"))
     return sorted(pairs, key=lambda x: x[0])
-
