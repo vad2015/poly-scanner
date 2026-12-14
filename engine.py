@@ -115,3 +115,14 @@ def get_deribit_chains(sym):
                 exps.setdefault(pts[1], {})[float(pts[2])] = ((b + a) / 2.0) * u
         return exps
     except Exception: return {}
+def get_btc_200w():
+    try:
+        kl = requests.get(f"{BINANCE}/klines?symbol=BTCUSDT&interval=1w&limit=200", timeout=6).json()
+        closes = [float(x[4]) for x in kl if isinstance(x, list) and len(x) > 4]
+        if len(closes) >= 50:
+            sma = sum(closes) / len(closes)
+            ema, k = closes[0], 2.0 / (len(closes) + 1.0)
+            for c in closes[1:]: ema = c * k + ema * (1.0 - k)
+            return round(sma, 0), round(ema, 0)
+    except Exception: pass
+    return 0.0, 0.0
