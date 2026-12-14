@@ -125,11 +125,11 @@ with t7:
         idx = h_p + (h_ask / corridor)
         exact_c = (h_budget / idx) / corridor
         lots_up = max(step_lot, round((int(exact_c / step_lot) + (1 if exact_c % step_lot > 0 else 0)) * step_lot, 2))
-opt_cost, bet_usd = round(lots_up * h_ask, 2), round(max(h_budget - round(lots_up * h_ask, 2), 0), 2)
-shares_no, fee_bybit = bet_usd / h_p, round(sp_now * 0.0003 * lots_up, 2)
-st.info(f"Індекс = {idx:.4f} | Коридор: {USD}{corridor:,.2f} | Нога біржі: {lots_up} лотів ({USD}{opt_cost:.2f}) | Нога Polymarket: {USD}{bet_usd:.2f} ({shares_no:.1f} акцій) | Флет: {shares_no - h_budget - fee_bybit:+.2f} | Пробій: {(lots_up * corridor) - h_budget - fee_bybit:+.2f}")
-with t8:
-st.markdown(KB_FULL)
-if sound_on and found_green: play_alert()
+        opt_cost, bet_usd = round(lots_up * h_ask, 2), round(max(h_budget - round(lots_up * h_ask, 2), 0), 2)
+        shares_no, fee_bybit = bet_usd / h_p, round(sp_now * 0.0003 * lots_up, 2)
+        st.info(f"**Індекс = {idx:.4f}** | Коридор: **{USD}{corridor:,.2f}** | Нога біржі: **{lots_up} лотів ({USD}{opt_cost:.2f})** | Нога Polymarket: **{USD}{bet_usd:.2f} ({shares_no:.1f} акцій)** | Флет: **{shares_no - h_budget - fee_bybit:+.2f}** | Пробій: **{(lots_up * corridor) - h_budget - fee_bybit:+.2f}**")
 
-<FollowUp>
+with t8:
+    st.markdown(KB_FULL)
+
+if sound_on and found_green: play_alert()
