@@ -138,6 +138,38 @@ with t7:
         st.info(f"**Індекс = {idx:.4f}** | Коридор: **{USD}{corridor:,.2f}** | Нога біржі: **{lots_up} лотів ({USD}{opt_cost:.2f})** | Нога Polymarket: **{USD}{bet_usd:.2f} ({shares_no:.1f} акцій)** | Флет: **{shares_no - h_budget - fee_bybit:+.2f}** | Пробій: **{(lots_up * corridor) - h_budget - fee_bybit:+.2f}**")
 
 with t8:
-        st.markdown(KB_FULL)
+                        st.markdown(f'<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:#111827;color:#fff"><th style="padding:7px">Ціль Polymarket (посилання)</th><th>Ставка</th><th>Опціон</th><th>Ask (Джерело)</th><th>Індекс</th></tr></thead><tbody>{a_rows}</tbody></table>', unsafe_allow_html=True)
+
+with t6:
+    st.caption(f"Пошук безризикових зв'язок Bull / Bear Call Spread (Deribit) + живий стакан CLOB (Polymarket) на бюджет {USD}{max(bank,100):.0f}:")
+    all_sp = sp_found + sp_near
+    if not all_sp: st.info("Зараз чистих спред-вилок із ROI ≥ -5% не знайдено (великий спред у стаканах Deribit).")
+    else:
+        for item in all_sp[:5]:
+            if item[0] > 0: st.success(item[8] + f"\n🔗 {item[9]}")
+            else: st.warning(item[8] + f"\n🔗 {item[9]}")
+
+with t7:
+    hc1, hc2, hc3, hc4, hc5 = st.columns(5)
+    h_coin = hc1.selectbox("Актив", [c[1] for c in COINS])
+    h_budget = hc2.number_input("Бюджет угоди", min_value=10.0, value=100.0, step=10.0)
+    h_p = hc3.number_input("Ціна No / Yes", min_value=0.01, max_value=0.99, value=0.91, step=0.01, format="%.3f")
+    h_t = hc4.number_input("Ціль Polymarket T", min_value=0.1, value=60000.0 if h_coin=="BTC" else (2000.0 if h_coin=="ETH" else 80.0), step=1.0)
+    h_k = hc5.number_input("Страйк біржі K", min_value=0.1, value=55000.0 if h_coin=="BTC" else (1850.0 if h_coin=="ETH" else 71.0), step=1.0)
+    hc6, _ = st.columns([1, 3])
+    h_ask = hc6.number_input("Ask опціону", min_value=0.01, value=380.0 if h_coin=="BTC" else (12.0 if h_coin=="ETH" else 0.70), step=0.1)
+    corridor = abs(h_t - h_k)
+    step_lot = {"BTC": 0.01, "ETH": 0.1, "SOL": 1.0, "XRP": 10.0, "BNB": 0.1, "DOGE": 100.0, "HYPE": 1.0}[h_coin]
+    sp_now = spots[h_coin][0]
+    if corridor > 0:
+        idx = h_p + (h_ask / corridor)
+        exact_c = (h_budget / idx) / corridor
+        lots_up = max(step_lot, round((int(exact_c / step_lot) + (1 if exact_c % step_lot > 0 else 0)) * step_lot, 2))
+        opt_cost, bet_usd = round(lots_up * h_ask, 2), round(max(h_budget - round(lots_up * h_ask, 2), 0), 2)
+        shares_no, fee_bybit = bet_usd / h_p, round(sp_now * 0.0003 * lots_up, 2)
+        st.info(f"**Індекс = {idx:.4f}** | Коридор: **{USD}{corridor:,.2f}** | Нога біржі: **{lots_up} лотів ({USD}{opt_cost:.2f})** | Нога Polymarket: **{USD}{bet_usd:.2f} ({shares_no:.1f} акцій)** | Флет: **{shares_no - h_budget - fee_bybit:+.2f}** | Пробій: **{(lots_up * corridor) - h_budget - fee_bybit:+.2f}**")
+
+with t8:
+    st.markdown(KB_FULL)
 
 if sound_on and found_green: play_alert()
