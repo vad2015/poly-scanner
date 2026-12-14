@@ -1,7 +1,8 @@
 import streamlit as st
 import streamlit.components.v1 as components
 from datetime import datetime, timezone, timedelta
-from scanners import *
+from lt_scan import *
+from arb_scan import *
 
 st.set_page_config(page_title="Polymarket EV & Hedge Scanner", page_icon="📊", layout="wide")
 if "overrides" not in st.session_state: st.session_state.overrides = {}
@@ -89,7 +90,7 @@ with t5:
     prof_cnt = sum(1 for x in arb_list if x[0] < 0.995)
     if prof_cnt > 0: found_green = True
     top3_txt = "\n".join([f"{i+1}. {x[8]}" for i, x in enumerate(arb_list[:3])]) or "Близьких пар зараз не знайдено."
-    st.code(f"☀️ Ранковий звіт: Скринер активний\nДжерело: Deribit + Модель | Близьких пар (≤1.05): {len(arb_list)} | Вигідних: {prof_cnt}\n\nТоп-3 найближчі пари:\n{top3_txt}", language="text")
+    st.code(f"☀️ Ранковий звіт: Скринер активний\nДжерело: Deribit + Модель | Близьких пар (≤1.12): {len(arb_list)} | Вигідних: {prof_cnt}\n\nТоп-3 найближчі пари:\n{top3_txt}", language="text")
     if arb_list:
         a_rows = "".join([f'<tr style="{"background:#ecfdf5" if x[0]<0.995 else ""}"><td><b>{x[1]} {x[2]} {USD}{x[3]:,.2f}</b></td><td>{x[4]}</td><td>{x[5]}</td><td>{USD}{x[6]:,.2f} <i>({x[7]})</i></td><td><b style="color:{"#059669" if x[0]<0.995 else "#111827"}">{x[0]:.3f}</b></td></tr>' for x in arb_list[:35]])
         st.markdown(f'<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:#111827;color:#fff"><th style="padding:7px">Ціль Polymarket</th><th>Ставка (Yes/No)</th><th>Опціон</th><th>Ask (Джерело)</th><th>Індекс вигідності</th></tr></thead><tbody>{a_rows}</tbody></table>', unsafe_allow_html=True)
@@ -115,6 +116,17 @@ with t6:
         st.info(f"**Індекс = {idx:.4f}** | Коридор: **{USD}{corridor:,.2f}** | Нога біржі: **{lots_up} лотів ({USD}{opt_cost:.2f})** | Нога Polymarket: **{USD}{bet_usd:.2f} ({shares_no:.1f} акцій)** | Флет: **{shares_no - h_budget - fee_bybit:+.2f}** | Пробій: **{(lots_up * corridor) - h_budget - fee_bybit:+.2f}**")
 
 with t7:
-    st.markdown(RULES_MD)
-
+    st.subheader("Стратегія 1: Квантовий EV-сканер (Deribit DVOL + 1/4 Келлі)")
+    st.write("- Модель: для 1D — цифровий опціон без дрейфу; для One-Touch — бар'єрна модель із поправкою Броуді-Глассермана на 1m-свічки Binance; для річних (>60 дн.) — дисконтування під 4.5% річних.")
+    st.write("- Ризик: 1/4 Келлі (корекція -25% для альткоїнів), макс. 10% банкролу на угоду, вхід при Edge >= +4% та спреді <= 12¢.")
+    st.write("- Правило 1D: перед входом звіряйте Price to Beat зі сторінкою Polymarket (оракул Chainlink фіксує старт о 19:00 Київ); з 18:30 до 19:00 нові 1D-угоди не відкриваємо.")
+    st.divider()
+    st.subheader("Стратегія 2: Реверсивні хеджі (Polymarket Buy No/Yes + Bybit/Deribit Call/Put)")
+    st.write("- Формула Індексу: Index = p + (Ask_опціону / |T - K|). Чистий плюс — при Index < 0.995 (з урахуванням комісії Bybit 0.03% від споту).")
+st.write("- Порядок виконання: завжди спочатку купуйте менш ліквідний опціон на біржі (бажано лімітним ордером по Bid), і лише після виконання — акції на Polymarket.")
+st.write("- Достроковий вихід: на місячних угодах оптимально закриватися за 5-7 днів до експірації, коли опціон розпався по Theta, а ставка No коштує 98¢-99¢.")
 if sound_on and found_green: play_alert()
+
+*(У репозиторії на GitHub тепер 5 файлів: `engine.py`, `lt_scan.py`, `arb_scan.py`, `app.py` та `requirements.txt` — старий `scanners.py` можна видалити або залишити, він більше не викликається).*
+
+<FollowUp>
