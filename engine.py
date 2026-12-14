@@ -83,3 +83,14 @@ def calc_kelly(p, ask, alt, bank=BANKROLL):
     st = min(bank * ((b*p - (1.0-p))/b) * KELLY * (0.75 if alt else 1.0), bank*0.10)
     sh = int(st // ask)
     return sh, round(sh * ask, 2)
+CLOB = P + "clob" + D + "polymarket" + D + "com"
+
+def get_clob_ask(token_id):
+    try:
+        r = requests.get(f"{CLOB}/book", params={"token_id": token_id}, timeout=5).json()
+        asks = r.get("asks", [])
+        if asks:
+            asks.sort(key=lambda x: float(x["price"]))
+            return float(asks[0]["price"]), float(asks[0]["size"])
+    except Exception: pass
+    return None, 0.0
