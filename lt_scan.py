@@ -12,9 +12,9 @@ def scan_lt(spots, iv_b, iv_e, mode, bank=BANKROLL):
     d_min, d_max = (0.3, 10.5) if mode == "wk" else ((10.5, 45.0) if mode == "mo" else (45.0, 9999.0))
     chains = {"BTC": get_deribit_chains("BTC"), "ETH": get_deribit_chains("ETH")} if mode in ("wk", "mo") else {}
     evs = []
-    for tag_s in ("crypto-prices", "crypto"):
+    for tag_s, off in [("crypto-prices", 0), ("crypto", 0), ("crypto", 150)]:
         try:
-            res = requests.get(f"{POLY}/events?active=true&closed=false&tag_slug={tag_s}&order=volume24hr&ascending=false&limit=150", timeout=8).json()
+            res = requests.get(f"{POLY}/events?active=true&closed=false&tag_slug={tag_s}&order=volume24hr&ascending=false&limit=150&offset={off}", timeout=8).json()
             if isinstance(res, list): evs.extend(res)
         except Exception: pass
     for ev_obj in evs:
@@ -57,7 +57,7 @@ def scan_lt(spots, iv_b, iv_e, mode, bank=BANKROLL):
                     if strike in ks and 0 < ks.index(strike) < len(ks) - 1:
                         ix = ks.index(strike)
                         bf_y = max(0.01, min(0.99, (chains[sym][be][ks[ix-1]] - chains[sym][be][ks[ix+1]]) / (ks[ix+1] - ks[ix-1])))
-                        py = round((py + (1.0 - bf_y if is_below else bf_y)) / 2.0, 4)
+                        py = round(0.25 * py + 0.75 * (1.0 - bf_y if is_below else bf_y), 4)
                         pn = round(1.0 - py, 4)
             ids = json.loads(m.get("clobTokenIds", "[]"))
             tid_y, tid_n = (ids[0], ids[1]) if len(ids) >= 2 else ("", "")
