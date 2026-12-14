@@ -178,4 +178,6 @@ with t9:
 with t10:
     st.markdown(KB_FULL)
 
+found_green = (len(top20) > 0) or (len(sp_found) > 0)
 if sound_on and found_green: play_alert()
+
