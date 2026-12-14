@@ -6,6 +6,7 @@ from arb_scan import *
 from top_view import *
 from spread_scan import *
 from kb_data import *
+from hedge_1d import *
 
 st.set_page_config(page_title="Polymarket EV & Hedge Scanner", page_icon="📊", layout="wide")
 if "overrides" not in st.session_state: st.session_state.overrides = {}
@@ -54,8 +55,8 @@ if tg_btn:
         if send_tg_msg(tok, cid_tg, "\n".join(msg_lines)): st.toast("✅ Шпаргалку надіслано в Telegram!")
         else: st.error("Помилка відправки в Telegram")
 
-t0, t1, t2, t3, t4, t5, t6, t7, t8, t9 = st.tabs(["🏆 Топ-20 Угод", "⚡ Сьогодні (1D)", "📆 Тиждень", "🗓 Місяць", "🏛 Рік", "☀️ Скринер Вилок", "⚖️ Спред-Арбітраж", "🛡 Калькулятор", "📒 Портфель", "📖 База знань"])
-found_green = (len(top20) > 0) or (len(sp_found) > 0)
+t0, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10 = st.tabs(["🏆 Топ-20 Угод", "⚡ Сьогодні (1D)", "📆 Тиждень", "🗓 Місяць", "🏛 Рік", "☀️ Скринер Вилок", "⚖️ Спред-Арбітраж", "🛡 Калькулятор", "⏱ 1D Хедж", "📒 Портфель", "📖 База знань"])
+
 
 with t0:
     st.caption(f"Вільний банк для ставок ¼ Келлі: **{USD}{bank:.2f}** (у позиціях: {USD}{locked_usd:.2f}). Клікніть по назві події, щоб відкрити пул:")
@@ -150,6 +151,9 @@ with t7:
         st.info(f"**Індекс = {idx:.4f}** | Коридор: **{USD}{corridor:,.2f}** | Нога біржі: **{lots_up} лотів ({USD}{opt_cost:.2f})** | Нога Polymarket: **{USD}{bet_usd:.2f} ({shares_no:.1f} акцій)** | Флет: **{shares_no - h_budget - fee_bybit:+.2f}** | Пробій: **{(lots_up * corridor) - h_budget - fee_bybit:+.2f}**")
 
 with t8:
+    render_1d_hedge_tab(spots, ts)
+
+with t9:
     st.markdown("#### 📒 Журнал активних позицій (автоматично коригує вільний банк для 1/4 Келлі)")
     pc1, pc2, pc3, pc4 = st.columns([2.5, 1, 1.2, 1])
     p_name = pc1.text_input("Подія та напрямок", placeholder="Напр. XRP дотик $0.80 YES")
@@ -171,7 +175,7 @@ with t8:
     else:
         st.info("Поки що активних угод у журналі немає — увесь депозит вільний.")
 
-with t9:
+with t10:
     st.markdown(KB_FULL)
 
 if sound_on and found_green: play_alert()
