@@ -62,35 +62,41 @@ def scan_lt(spots, iv_b, iv_e, mode, bank=BANKROLL):
                 oc = f'<b style="color:#059669">BUY {USD}{usd:.2f}</b> ({sh} акц., макс {USD}{p-0.03:.2f})' if bg else "Спостерігати"
                 if bg: top.append((ev, f"{lbl} ({USD}{strike:,.2f}) — **{side}** по {USD}{a:.2f} (EV {ev*100:+.1f}%)"))
                 rows.append((ed, f'<tr style="{bg}"><td><a href="{WEB}/{ev_slug}" target="_blank">{lbl}</a></td><td><b>{USD}{strike:,.2f}</b> ({(strike-sp)/sp*100:+.1f}%)</td><td><b>{side}</b></td><td>{USD}{a:.3f}</td><td>{p*100:.1f}%</td><td style="color:{"#059669" if bg else "#6b7280"}"><b>Edge {ed*100:+.1f}%</b> / EV {ev*100:+.1f}%</td><td>{oc}</td></tr>'))
-    return [x[1] for x in sorted(rows, reverse=True, key=lambda x: x[0])[:35]], top
-
-def bs_opt(sp, k, iv, days, is_call):
-    T = max(days / 365.0, 0.001)
-    d1 = (math.log(sp / k) + 0.5 * (iv ** 2) * T) / (iv * math.sqrt(T))
-    d2 = d1 - iv * math.sqrt(T)
-    n1, n2 = 0.5 * (1.0 + math.erf(d1 / math.sqrt(2.0))), 0.5 * (1.0 + math.erf(d2 / math.sqrt(2.0)))
-    return (sp * n1 - k * n2) if is_call else (k * (1.0 - n2) - sp * (1.0 - n1))
-
-def scan_arb_pairs(spots, iv_b=0.67, iv_e=0.71):
+    def scan_arb_pairs(spots, iv_b=0.67, iv_e=0.71):
     pairs, now = [], datetime.now(timezone.utc)
-    mon = now.strftime("%B").lower()
-    targets = []
-    for cid, sym, pair, slug, dv, beta, full_nm in COINS:
-        sp, iv = spots[sym][0], (iv_b if dv == "BTC" else iv_e) * beta
-        for slug_tpl, is_ot in [(f"what-price-will-{full_nm}-hit-in-{mon}", True), (f"{full_nm}-above-on-{(now+timedelta(days=7)).strftime('%B').lower()}-{(now+timedelta(days=7)).day}", False)]:
-            try:
-                r = requests.get(f"{POLY}/events?slug={slug_tpl}", timeout=6).json()
-                if not (isinstance(r, list) and r): continue
-                es = r[0].get("endDate", "")
-                edt = datetime.fromisoformat(es.replace("Z", "+00:00")) if es else now + timedelta(days=15)
-                days = max((edt - now).total_seconds() / 86400.0, 1.0)
-                for m in r[0].get("markets", []):
-                    q = (m.get("groupItemTitle", "") + " " + m.get("question", "")).strip()
-                    st_val = next((n for n in extract_num(q) if 0.35 * sp <= n <= 1.75 * sp), 0)
-                    bid, ask = float(m.get("bestBid") or 0), float(m.get("bestAsk") or 0)
-                    if st_val > 0 and bid > 0.01 and ask < 0.99 and (ask - bid) <= 0.12:
-                        targets.append((sym, sp, iv, days, st_val, round(1.0 - bid, 3), round(ask, 3), (st_val > sp) and ("dip" not in q.lower()), is_ot))
-            except Exception: pass
+    targets, seen = [], set()
+    try:
+        evs = requests.get(f"{POLY}/events?active=true&closed=false&tag_slug=crypto-prices&order=volume24hr&ascending=false&limit=120", timeout=8).json()
+    except Exception:
+        evs = []
+    if isinstance(evs, list):
+        for ev in evs:
+            tl = ev.get("title", "").lower()
+            if not any(w in tl for w in ("above", "below", "hit", "reach", "dip")): continue
+            sym = next((v for k, v in NAMES.items() if re.search(rf"\b{k}\b", tl)), None)
+            if not sym or sym not in spots: continue
+            sp, (dv, beta) = spots[sym][0], META[sym]
+            iv = (iv_b if dv == "BTC" else iv_e) * beta
+            is_ot = any(w in tl for w in ("hit", "reach", "dip", "before"))
+            try: edt = datetime.fromisoformat(ev.get("endDate", "").replace("Z", "+00:00"))
+            except Exception: continue
+            days = (edt - now).total_seconds() / 86400.0
+            if not (2.0 <= days <= 45.0): continue
+            for m in ev.get("markets", []):
+                grp = m.get("groupItemTitle", "")
+                if any(ch in grp for ch in ("-", "–", "<", ">")): continue
+                q = (grp + " " + m.get("question", "")).strip()
+                ql = q.lower()
+                if "between" in ql: continue
+                st_val = next((n for n in extract_num(q) if 0.35 * sp <= n <= 1.75 * sp), 0)
+                bid, ask = float(m.get("bestBid") or 0), float(m.get("bestAsk") or 0)
+                if st_val > 0 and bid > 0.01 and ask < 0.99 and (ask - bid) <= 0.12:
+                    is_up = (st_val > sp) and ("dip" not in ql) and ("below" not in ql)
+                    t_key = (sym, round(st_val, 2), edt.date(), is_up)
+                    if t_key not in seen:
+                        seen.add(t_key)
+                        targets.append((sym, sp, iv, days, st_val, round(1.0 - bid, 3), round(ask, 3), is_up, is_ot, f"{edt.day} {MON_UA.get(edt.strftime('%b'), '')}"))
+
     for cid, sym, pair, slug, dv, beta, full_nm in COINS:
         c_tgs = [t for t in targets if t[0] == sym]
         if not c_tgs: continue
@@ -101,15 +107,30 @@ def scan_arb_pairs(spots, iv_b=0.67, iv_e=0.71):
                     pts, ap, up = b.get("instrument_name", "").split("-"), float(b.get("ask_price") or 0), float(b.get("underlying_price") or 0)
                     if len(pts) == 4 and ap > 0 and up > 0:
                         dl = (datetime.strptime(pts[1], "%d%b%y").replace(tzinfo=timezone.utc) - now).total_seconds() / 86400.0
-                        if 5.0 <= dl <= 35.0: opts.append((pts[3], float(pts[2]), ap * up, pts[1], "Deribit"))
+                        if 2.0 <= dl <= 45.0: opts.append((pts[3], float(pts[2]), ap * up, pts[1], "Deribit"))
             except Exception: pass
         if not opts:
-            _, sp, iv, days, _, _, _, _, _ = c_tgs[0]
+            _, sp, iv, days, _, _, _, _, _, _ = c_tgs[0]
             step = 1000 if sp > 10000 else (50 if sp > 500 else (5 if sp > 20 else (0.5 if sp > 2 else 0.05)))
             for mult in range(-6, 7):
                 ks = round(round(sp / step) * step + mult * step, 4)
                 if ks > 0:
                     opts.append(("C", ks, bs_opt(sp, ks, iv, days, True) * 1.05, f"{days:.0f}д", "Модель"))
+                    opts.append(("P", ks, bs_opt(sp, ks, iv, days, False) * 1.05, f"{days:.0f}д", "Модель"))
+        for _, sp, iv, days, tv, p_no, p_yes, is_up, is_ot, dt_s in c_tgs:
+            need_no = "C" if is_up else "P"
+            for ot_c, kv, ask_u, ex_s, src in opts:
+                if ot_c == need_no and ((is_up and kv < tv) or (not is_up and kv > tv)):
+                    idx = p_no + (ask_u / abs(tv - kv))
+                    if idx <= 1.12:
+                        arr, onm = ("↑" if is_up else "↓"), ("Call" if is_up else "Put")
+                        pairs.append((idx, sym, arr, tv, f"No {p_no*100:.0f}¢ ({dt_s})", f"{onm} {USD}{kv:,.2f} ({ex_s})", ask_u, src, f"{sym} {arr} {USD}{tv:,.2f}: No {p_no*100:.0f}¢ + {onm} {USD}{kv:,.2f} ({USD}{ask_u:,.2f} {src}) -> {idx:.3f}"))
+                if (not is_ot) and is_up and ot_c == "P" and kv > tv:
+                    idx = p_yes + (ask_u / abs(kv - tv))
+                    if idx <= 1.12:
+                        pairs.append((idx, sym, "↑", tv, f"Yes {p_yes*100:.0f}¢ ({dt_s})", f"Put {USD}{kv:,.2f} ({ex_s})", ask_u, src, f"{sym} ↑ {USD}{tv:,.2f}: Yes {p_yes*100:.0f}¢ + Put {USD}{kv:,.2f} ({USD}{ask_u:,.2f} {src}) -> {idx:.3f}"))
+    return sorted(pairs, key=lambda x: x[0])
+
                     opts.append(("P", ks, bs_opt(sp, ks, iv, days, False) * 1.05, f"{days:.0f}д", "Модель"))
         for _, sp, iv, days, tv, p_no, p_yes, is_up, is_ot in c_tgs:
             need_no = "C" if is_up else "P"
