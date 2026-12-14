@@ -3,6 +3,8 @@ import streamlit.components.v1 as components
 from datetime import datetime, timezone, timedelta
 from lt_scan import *
 from arb_scan import *
+from top_view import *
+from kb_data import *
 
 st.set_page_config(page_title="Polymarket EV & Hedge Scanner", page_icon="📊", layout="wide")
 if "overrides" not in st.session_state: st.session_state.overrides = {}
@@ -23,8 +25,21 @@ sound_on = c3.toggle("🔔 Звук", value=True)
 c4.write("")
 if c4.button("🔄 Оновити", use_container_width=True): st.rerun()
 
-t1, t2, t3, t4, t5, t6, t7 = st.tabs(["⚡ Сьогодні (1D)", "📆 Дні / Тиждень", "🗓 Місяць", "🏛 Рік", "☀️ Скринер Вилок", "🛡 Калькулятор Хеджу", "📖 База знань"])
-found_green = False
+r_wk, t_wk = scan_lt(spots, iv_b, iv_e, "wk", bank)
+r_mo, t_mo = scan_lt(spots, iv_b, iv_e, "mo", bank)
+r_yr, t_yr = scan_lt(spots, iv_b, iv_e, "yr", bank)
+arb_list = scan_arb_pairs(spots, iv_b, iv_e)
+top20 = collect_top20(spots, iv_b, iv_e, ts, hrs, bank, r_wk, r_mo, r_yr, arb_list)
+
+t0, t1, t2, t3, t4, t5, t6, t7 = st.tabs(["🏆 Топ-20 Угод", "⚡ Сьогодні (1D)", "📆 Дні / Тиждень", "🗓 Місяць", "🏛 Рік", "☀️ Скринер Вилок", "🛡 Калькулятор Хеджу", "📖 База знань"])
+found_green = len(top20) > 0
+
+with t0:
+    st.caption("Зведений рейтинг найкращих можливостей з усіх горизонтів (клікніть по назві події, щоб відкрити пул на Polymarket):")
+    if not top20: st.info("Зараз сильних перекосів з Edge >= +4% не знайдено — перевірте ручні корекції у вкладці 1D.")
+    else:
+        t_rows = "".join([f'<tr style="background:#f0fdf4"><td><b>{i+1}.</b> {x[1]}</td><td><a href="{x[7]}" target="_blank">{x[2]}</a></td><td>{x[3]}</td><td><b style="color:#059669">{x[4]}</b></td><td><b>{x[5]}</b></td><td style="font-size:12px;color:#374151">{x[6]}</td></tr>' for i, x in enumerate(top20)])
+        st.markdown(f'<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:#111827;color:#fff"><th style="padding:7px">Горизонт</th><th>Подія (посилання)</th><th>Ціна</th><th>Перевага / Індекс</th><th>Рекомендація</th><th>Короткий опис угоди</th></tr></thead><tbody>{t_rows}</tbody></table>', unsafe_allow_html=True)
 
 with t1:
     with st.expander("🛠 Ручна корекція стакана або PtB"):
@@ -43,7 +58,7 @@ with t1:
                 st.rerun()
             except ValueError: st.error("Невірне число")
         if col5.button("Скинути", use_container_width=True): st.session_state.overrides.clear(); st.rerun()
-    rows, top = [], []
+    rows = []
     for cid, sym, pair, slug, dv, beta, _ in COINS:
         sp, ptb = spots[sym]
         ov = st.session_state.overrides.get(sym, {})
@@ -65,33 +80,23 @@ with t1:
                 if ("ptb" not in ov) and (abs(dist) > 0.0045) and (0.45 <= a <= 0.55): oc = '<span style="color:#d97706;font-weight:bold">⚠️ Звір PtB на Polymarket</span>'
                 elif abs(dist) < MIN_DIST: oc = f"Пропуск (запас {abs(dist)*100:.2f}% < 0.3%)"
                 elif ed < MIN_EDGE: oc = "Пропуск (Edge < +4%)"
-                elif sh >= 1:
-                    bg, found_green = "background:#ecfdf5", True
-                    oc = f'<b style="color:#059669">BUY {USD}{usd:.2f}</b> ({sh} акц., макс {USD}{p-0.04:.2f})'
-                    top.append((ev, f"**{sym} {side}** по {USD}{a:.2f} ({sh} акц. / {USD}{usd:.2f}, EV {ev*100:+.1f}%)"))
+                elif sh >= 1: bg, oc = "background:#ecfdf5", f'<b style="color:#059669">BUY {USD}{usd:.2f}</b> ({sh} акц., макс {USD}{p-0.04:.2f})'
                 else: oc = "Пропуск (малий обсяг)"
             rows.append(f'<tr style="{bg}"><td>{nm}</td><td><b>{side}</b></td><td>{USD}{ptb:,.4f} vs {USD}{sp:,.4f} ({dist*100:+.2f}%)</td><td>{ac}</td><td>{mc}</td><td>{ec}</td><td>{oc}</td></tr>')
     st.markdown(f'<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:#111827;color:#fff"><th style="padding:7px">Актив</th><th>Напрямок</th><th>PtB vs Спот</th><th>Polymarket</th><th>Deribit</th><th>Edge / EV</th><th>Ордер 1/4 Келлі ({USD}{bank:.0f})</th></tr></thead><tbody>{"".join(rows)}</tbody></table>', unsafe_allow_html=True)
-    st.success("**🎯 Вердикт:** " + ("; ".join([x for _, x in sorted(top, reverse=True)[:3]]) if top else "Сильних перекосів зараз немає — тримаємо кеш."))
 
-for tab_obj, mode in [(t2, "wk"), (t3, "mo"), (t4, "yr")]:
+for tab_obj, r_lt in [(t2, r_wk), (t3, r_mo), (t4, r_yr)]:
     with tab_obj:
-        r_lt, t_lt = scan_lt(spots, iv_b, iv_e, mode, bank)
         if not r_lt: st.info("На цьому горизонті активних пулів зараз не знайдено.")
-        else:
-            if t_lt: found_green = True
-            st.markdown(f'<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:#111827;color:#fff"><th style="padding:7px">Подія та дата</th><th>Рівень</th><th>Контракт</th><th>Polymarket</th><th>Модель</th><th>Edge / EV</th><th>Ордер 1/4 Келлі ({USD}{bank:.0f})</th></tr></thead><tbody>{"".join(r_lt)}</tbody></table>', unsafe_allow_html=True)
-            if t_lt: st.success("**🎯 Топ-угоди:** " + "; ".join([x for _, x in sorted(t_lt, reverse=True)[:3]]))
+        else: st.markdown(f'<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:#111827;color:#fff"><th style="padding:7px">Подія та дата</th><th>Рівень</th><th>Контракт</th><th>Polymarket</th><th>Модель</th><th>Edge / EV</th><th>Ордер 1/4 Келлі ({USD}{bank:.0f})</th></tr></thead><tbody>{"".join(r_lt)}</tbody></table>', unsafe_allow_html=True)
 
 with t5:
-    arb_list = scan_arb_pairs(spots, iv_b, iv_e)
     prof_cnt = sum(1 for x in arb_list if x[0] < 0.995)
-    if prof_cnt > 0: found_green = True
     top3_txt = "\n".join([f"{i+1}. {x[8]}" for i, x in enumerate(arb_list[:3])]) or "Близьких пар зараз не знайдено."
-    st.code(f"☀️ Ранковий звіт: Скринер активний\nДжерело: Deribit + Модель | Близьких пар (≤1.12): {len(arb_list)} | Вигідних: {prof_cnt}\n\nТоп-3 найближчі пари:\n{top3_txt}", language="text")
+    st.code(f"☀️ Ранковий звіт: Скринер активний\nДжерело: Deribit + Модель | Близьких пар (≤1.05): {len(arb_list)} | Вигідних: {prof_cnt}\n\nТоп-3 найближчі пари:\n{top3_txt}", language="text")
     if arb_list:
-        a_rows = "".join([f'<tr style="{"background:#ecfdf5" if x[0]<0.995 else ""}"><td><b>{x[1]} {x[2]} {USD}{x[3]:,.2f}</b></td><td>{x[4]}</td><td>{x[5]}</td><td>{USD}{x[6]:,.2f} <i>({x[7]})</i></td><td><b style="color:{"#059669" if x[0]<0.995 else "#111827"}">{x[0]:.3f}</b></td></tr>' for x in arb_list[:35]])
-        st.markdown(f'<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:#111827;color:#fff"><th style="padding:7px">Ціль Polymarket</th><th>Ставка (Yes/No)</th><th>Опціон</th><th>Ask (Джерело)</th><th>Індекс вигідності</th></tr></thead><tbody>{a_rows}</tbody></table>', unsafe_allow_html=True)
+        a_rows = "".join([f'<tr style="{"background:#ecfdf5" if x[0]<0.995 else ""}"><td><a href="{x[9]}" target="_blank">{x[1]} {x[2]} {USD}{x[3]:,.2f}</a></td><td>{x[4]}</td><td>{x[5]}</td><td>{USD}{x[6]:,.2f} <i>({x[7]})</i></td><td><b style="color:{"#059669" if x[0]<0.995 else "#111827"}">{x[0]:.3f}</b></td></tr>' for x in arb_list[:35]])
+        st.markdown(f'<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:#111827;color:#fff"><th style="padding:7px">Ціль Polymarket (посилання)</th><th>Ставка</th><th>Опціон</th><th>Ask (Джерело)</th><th>Індекс</th></tr></thead><tbody>{a_rows}</tbody></table>', unsafe_allow_html=True)
 
 with t6:
     hc1, hc2, hc3, hc4, hc5 = st.columns(5)
@@ -114,6 +119,6 @@ with t6:
         st.info(f"**Індекс = {idx:.4f}** | Коридор: **{USD}{corridor:,.2f}** | Нога біржі: **{lots_up} лотів ({USD}{opt_cost:.2f})** | Нога Polymarket: **{USD}{bet_usd:.2f} ({shares_no:.1f} акцій)** | Флет: **{shares_no - h_budget - fee_bybit:+.2f}** | Пробій: **{(lots_up * corridor) - h_budget - fee_bybit:+.2f}**")
 
 with t7:
-    st.markdown("- **EV-сканер (1/4 Келлі):** вхід при Edge >= +4%, спреді <= 12¢, макс. 10% банку на угоду (альткоїни ×0.75). Перед 1D звіряйте PtB зі сторінкою Polymarket; з 18:30 до 19:00 1D не відкриваємо.\n- **Реверс-Хедж (Buy No/Yes + Call/Put):** `Index = p + Ask / |T - K|`. Чистий плюс при `Index < 0.995` (комісія Bybit 0.03% від споту). Завжди спочатку купуйте опціон на біржі, потім акції на Polymarket.")
+    st.markdown(KB_FULL)
 
 if sound_on and found_green: play_alert()
