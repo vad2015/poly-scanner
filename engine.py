@@ -59,12 +59,14 @@ def calc_prob(sp, st, iv, hrs, ot=False, below=False):
     if T <= 0 or iv <= 0:
         win = (sp < st) if below else (sp >= st)
         return (1.0, 0.0) if win else (0.0, 1.0)
+    sig_t = iv * math.sqrt(T)
     if ot:
         if (st > sp and sp >= st) or (st < sp and sp <= st): return 1.0, 0.0
-        d = abs(math.log(st / sp)) / (iv * math.sqrt(T))
+        d = (abs(math.log(st / sp)) + 0.58 * iv * math.sqrt(1.0 / 525600.0)) / sig_t
         ph = min(max(2.0 * (0.5 * (1.0 - math.erf(d / math.sqrt(2.0)))), 0.005), 0.995)
         return ph, 1.0 - ph
-    p_above = 0.5 * (1.0 + math.erf(((math.log(sp/st) - 0.5*(iv**2)*T)/(iv*math.sqrt(T))) / math.sqrt(2.0)))
+    drift = 0.0 if hrs <= 240 else 0.5 * (iv ** 2) * T
+    p_above = 0.5 * (1.0 + math.erf(((math.log(sp / st) - drift) / sig_t) / math.sqrt(2.0)))
     p = (1.0 - p_above) if below else p_above
     return p, 1.0 - p
 
