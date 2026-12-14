@@ -11,12 +11,14 @@ def render_1d_hedge_tab(spots, ts):
 
     sp_now, ptb_def = spots[coin]
     au, ad = get_poly_1d(coin.lower(), ts)
-    def_p = (au if "UP" in side else ad) or 0.60
+        au, ad = get_poly_1d(coin.lower(), ts)
+    raw_p = float((au if "UP" in side else ad) or 0.60)
+    def_p = min(max(raw_p, 0.05), 0.95)
 
     c5, c6, c7, c8 = st.columns(4)
-    p_ask = c5.number_input("Ціна ставки Ask ($)", min_value=0.05, max_value=0.98, value=float(def_p), step=0.01, format="%.3f")
-    p_opp = c6.number_input("Протилежна ціна ($)", min_value=0.02, max_value=0.95, value=round(1.0 - float(def_p), 3), step=0.01, format="%.3f")
-    target = c7.number_input("Target / PtB ($)", min_value=0.1, value=float(round(ptb_def, 2)), step=1.0)
+    p_ask = c5.number_input("Ціна ставки Ask ($)", min_value=0.01, max_value=0.99, value=def_p, step=0.01, format="%.3f")
+    p_opp = c6.number_input("Протилежна ціна ($)", min_value=0.01, max_value=0.99, value=round(1.0 - def_p, 3), step=0.01, format="%.3f")
+
     strike = c8.number_input("Страйк Bybit K ($)", min_value=0.1, value=float(round(sp_now, 0)), step=1.0)
 
     c9, c10 = st.columns([1, 3])
