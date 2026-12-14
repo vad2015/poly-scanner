@@ -45,7 +45,11 @@ def get_poly_1d(slug, ts):
     try:
         r = requests.get(f"{POLY}/events?slug={slug}-updown-1d-{ts}", timeout=8).json()
         if isinstance(r, list) and r and r[0].get("markets"):
-            p = json.loads(r[0]["markets"][0].get("outcomePrices", "[]"))
+            m = r[0]["markets"][0]
+            bid, ask = float(m.get("bestBid") or 0), float(m.get("bestAsk") or 0)
+            if 0 < bid < ask < 1 and (ask - bid) <= 0.15:
+                return round(ask, 3), round(1.0 - bid, 3)
+            p = json.loads(m.get("outcomePrices", "[]"))
             if len(p) >= 2: return float(p[0]), float(p[1])
     except Exception: pass
     return None, None
@@ -87,7 +91,7 @@ def scan_lt(spots, iv_b, iv_e, mode):
         seen_ev.add(eid)
         title = ev_obj.get("title", "")
         tl = title.lower()
-        if not any(w in tl for w in ("above", "below", "hit", "reach", "dip", "price")): continue
+        if not any(w in tl for w in ("above", "below", "hit", "reach", "dip")): continue
         sym = next((v for k, v in NAMES.items() if re.search(rf"\b{k}\b", tl)), None)
         if not sym or sym not in spots: continue
         sp, (dv, beta) = spots[sym][0], META[sym]
@@ -101,7 +105,9 @@ def scan_lt(spots, iv_b, iv_e, mode):
         if not (d_min <= days <= d_max): continue
         yr = f" {edt.year}" if mode == "yr" else ""
         for m in ev_obj.get("markets", []):
-            raw_q = (m.get("groupItemTitle", "") + " " + m.get("question", "")).strip() or title
+            grp = m.get("groupItemTitle", "")
+            if any(ch in grp for ch in ("-", "–", "<", ">")): continue
+            raw_q = (grp + " " + m.get("question", "")).strip() or title
             ql = raw_q.lower()
             if "between" in ql: continue
             is_below = any(w in ql for w in ("below", "under", "less than"))
@@ -109,11 +115,9 @@ def scan_lt(spots, iv_b, iv_e, mode):
             nums = [float(x.replace(",", "")) for x in re.findall(r"\$?([0-9][0-9,]*(?:\.[0-9]+)?)", clean_q)]
             lim = 2.5 if mode == "yr" else 0.65
             strike = next((n for n in nums if (1.0 - min(lim, 0.90)) * sp <= n <= (1.0 + lim) * sp), 0)
-            try: pr = json.loads(m.get("outcomePrices", "[]"))
-            except Exception: continue
-            if strike <= 0 or len(pr) < 2: continue
-            ay, an = float(pr[0]), float(pr[1])
-            if ay <= 0.02 or an <= 0.02: continue
+            bid, ask = float(m.get("bestBid") or 0), float(m.get("bestAsk") or 0)
+            if strike <= 0 or bid <= 0.01 or ask >= 0.99 or (ask - bid) > 0.12: continue
+            ay, an = round(ask, 3), round(1.0 - bid, 3)
             if is_ot and ((strike > sp and "dip" in ql) or (strike < sp and "reach" in ql)): continue
             py, pn = calc_prob(sp, strike, iv, hrs, ot=is_ot, below=is_below)
             kind = "торкнеться до" if is_ot else ("нижче на" if is_below else "вище на")
