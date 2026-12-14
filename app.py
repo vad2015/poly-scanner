@@ -7,6 +7,7 @@ from top_view import *
 from spread_scan import *
 from kb_data import *
 from hedge_1d import *
+from stats_1h4h1d import *
 
 st.set_page_config(page_title="Polymarket EV & Hedge Scanner", page_icon="📊", layout="wide")
 if "overrides" not in st.session_state: st.session_state.overrides = {}
@@ -59,7 +60,7 @@ if tg_btn:
         if send_tg_msg(tok, cid_tg, "\n".join(msg_lines)): st.toast("✅ Шпаргалку надіслано в Telegram!")
         else: st.error("Помилка відправки в Telegram")
 
-t0, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10 = st.tabs(["🏆 Топ-20 Угод", "⚡ Сьогодні (1D)", "📆 Тиждень", "🗓 Місяць", "🏛 Рік", "☀️ Скринер Вилок", "⚖️ Спред-Арбітраж", "🛡 Калькулятор", "⏱ 1D Хедж", "📒 Портфель", "📖 База знань"])
+t0, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11 = st.tabs(["🏆 Топ-20 Угод", "⚡ Сьогодні (1D)", "📆 Тиждень", "🗓 Місяць", "🏛 Рік", "☀️ Скринер Вилок", "⚖️ Спред-Арбітраж", "🛡 Калькулятор", "⏱ 1D Хедж", "📒 Портфель", "📈 Статистика", "📖 База знань"])
 
 
 with t0:
@@ -180,6 +181,9 @@ with t9:
         st.info("Поки що активних угод у журналі немає — увесь депозит вільний.")
 
 with t10:
+    render_stats_tab()
+
+with t11:
     st.markdown(KB_FULL)
 
 found_green = (len(top20) > 0) or (len(sp_found) > 0)
