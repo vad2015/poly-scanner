@@ -24,14 +24,22 @@ c1.caption(f"До закриття 1D (19:00): **{int(hrs)}г {int((hrs-int(hrs)
 bank = c2.number_input("Депозит (USD)", min_value=5.0, max_value=100000.0, value=150.0, step=5.0)
 sound_on = c3.toggle("🔔 Звук", value=True)
 c4.write("")
-if c4.button("🔄 Оновити", use_container_width=True): st.rerun()
+@st.cache_data(ttl=90, show_spinner="Скануємо ринки...")
+def load_all_scans(spots_in, iv_b_in, iv_e_in, bank_in):
+    rw, _ = scan_lt(spots_in, iv_b_in, iv_e_in, "wk", bank_in)
+    rm, _ = scan_lt(spots_in, iv_b_in, iv_e_in, "mo", bank_in)
+    ry, _ = scan_lt(spots_in, iv_b_in, iv_e_in, "yr", bank_in)
+    al = scan_arb_pairs(spots_in, iv_b_in, iv_e_in)
+    sf, sn = scan_call_spreads(spots_in, max(bank_in, 100.0))
+    return rw, rm, ry, al, sf, sn
 
-r_wk, _ = scan_lt(spots, iv_b, iv_e, "wk", bank)
-r_mo, _ = scan_lt(spots, iv_b, iv_e, "mo", bank)
-r_yr, _ = scan_lt(spots, iv_b, iv_e, "yr", bank)
-arb_list = scan_arb_pairs(spots, iv_b, iv_e)
-sp_found, sp_near = scan_call_spreads(spots, max(bank, 100.0))
+if c4.button("🔄 Оновити", use_container_width=True):
+    st.cache_data.clear()
+    st.rerun()
+
+r_wk, r_mo, r_yr, arb_list, sp_found, sp_near = load_all_scans(spots, iv_b, iv_e, bank)
 top20 = collect_top20(spots, iv_b, iv_e, ts, hrs, bank, r_wk, r_mo, r_yr, arb_list)
+
 
 t0, t1, t2, t3, t4, t5, t6, t7, t8 = st.tabs(["🏆 Топ-20 Угод", "⚡ Сьогодні (1D)", "📆 Тиждень", "🗓 Місяць", "🏛 Рік", "☀️ Скринер Вилок", "⚖️ Спред-Арбітраж", "🛡 Калькулятор", "📖 База знань"])
 found_green = (len(top20) > 0) or (len(sp_found) > 0)
