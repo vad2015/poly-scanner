@@ -11,17 +11,16 @@ def render_1d_hedge_tab(spots, ts):
 
     sp_now, ptb_def = spots[coin]
     au, ad = get_poly_1d(coin.lower(), ts)
-        au, ad = get_poly_1d(coin.lower(), ts)
     raw_p = float((au if "UP" in side else ad) or 0.60)
     def_p = min(max(raw_p, 0.05), 0.95)
 
     c5, c6, c7, c8 = st.columns(4)
     p_ask = c5.number_input("Ціна ставки Ask ($)", min_value=0.01, max_value=0.99, value=def_p, step=0.01, format="%.3f")
     p_opp = c6.number_input("Протилежна ціна ($)", min_value=0.01, max_value=0.99, value=round(1.0 - def_p, 3), step=0.01, format="%.3f")
-
+    target = c7.number_input("Target / PtB ($)", min_value=0.1, value=float(round(ptb_def, 2)), step=1.0)
     strike = c8.number_input("Страйк Bybit K ($)", min_value=0.1, value=float(round(sp_now, 0)), step=1.0)
 
-    c9, c10 = st.columns([1, 3])
+    c9, _ = st.columns([1, 3])
     opt_ask = c9.number_input("Ask опціону Bybit ($)", min_value=0.05, value=15.0 if coin=="BTC" else (2.5 if coin=="ETH" else 0.40), step=0.1)
 
     spread_c = ((p_ask + p_opp) - 1.0) * 100
