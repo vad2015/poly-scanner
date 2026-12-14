@@ -119,7 +119,7 @@ def scan_arb_pairs(spots, iv_b=0.67, iv_e=0.71):
                     if idx <= 1.05:
                         arr, onm = ("↑" if is_up else "↓"), ("Call" if is_up else "Put")
                         pairs.append((idx, sym, arr, tv, f"No {p_no*100:.0f}¢", f"{onm} {USD}{kv:,.2f} ({ex_s})", ask_u, src, f"{sym} {arr} {USD}{tv:,.2f}: No {p_no*100:.0f}¢ + {onm} {USD}{kv:,.2f} ({USD}{ask_u:,.2f} {src}) -> {idx:.3f}"))
-                                if (not is_ot) and is_up and ot_c == "P" and kv > tv:
+                if (not is_ot) and is_up and ot_c == "P" and kv > tv:
                     idx = p_yes + (ask_u / abs(kv - tv))
                     if idx <= 1.05:
                         pairs.append((idx, sym, "↑", tv, f"Yes {p_yes*100:.0f}¢", f"Put {USD}{kv:,.2f} ({ex_s})", ask_u, src, f"{sym} ↑ {USD}{tv:,.2f}: Yes {p_yes*100:.0f}¢ + Put {USD}{kv:,.2f} ({USD}{ask_u:,.2f} {src}) -> {idx:.3f}"))
