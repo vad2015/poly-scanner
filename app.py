@@ -16,14 +16,12 @@ kyiv = (datetime.now(timezone.utc) + timedelta(hours=2)).strftime("%H:%M:%S")
 spots = {c[1]: get_spot(c[2], ms) for c in COINS}
 
 c1, c2, c3, c4 = st.columns([3.2, 1.1, 0.9, 1.1])
-with c1:
-    st.markdown(f"### 📊 Polymarket EV & Hedge Scanner ({kyiv} Київ)")
-    st.caption(f"До закриття 1D (19:00): **{int(hrs)}г {int((hrs-int(hrs))*60)}хв** | Deribit DVOL: BTC **{iv_b*100:.1f}%**, ETH **{iv_e*100:.1f}%**")
-with c2: bank = st.number_input("Депозит (USD)", min_value=5.0, max_value=100000.0, value=150.0, step=5.0)
-with c3: sound_on = st.toggle("🔔 Звук", value=True)
-with c4:
-    st.write("")
-    if st.button("🔄 Оновити", use_container_width=True): st.rerun()
+c1.markdown(f"### 📊 Polymarket EV & Hedge Scanner ({kyiv} Київ)")
+c1.caption(f"До закриття 1D (19:00): **{int(hrs)}г {int((hrs-int(hrs))*60)}хв** | Deribit DVOL: BTC **{iv_b*100:.1f}%**, ETH **{iv_e*100:.1f}%**")
+bank = c2.number_input("Депозит (USD)", min_value=5.0, max_value=100000.0, value=150.0, step=5.0)
+sound_on = c3.toggle("🔔 Звук", value=True)
+c4.write("")
+if c4.button("🔄 Оновити", use_container_width=True): st.rerun()
 
 t1, t2, t3, t4, t5, t6, t7 = st.tabs(["⚡ Сьогодні (1D)", "📆 Дні / Тиждень", "🗓 Місяць", "🏛 Рік", "☀️ Скринер Вилок", "🛡 Калькулятор Хеджу", "📖 База знань"])
 found_green = False
@@ -116,17 +114,6 @@ with t6:
         st.info(f"**Індекс = {idx:.4f}** | Коридор: **{USD}{corridor:,.2f}** | Нога біржі: **{lots_up} лотів ({USD}{opt_cost:.2f})** | Нога Polymarket: **{USD}{bet_usd:.2f} ({shares_no:.1f} акцій)** | Флет: **{shares_no - h_budget - fee_bybit:+.2f}** | Пробій: **{(lots_up * corridor) - h_budget - fee_bybit:+.2f}**")
 
 with t7:
-    st.subheader("Стратегія 1: Квантовий EV-сканер (Deribit DVOL + 1/4 Келлі)")
-    st.write("- Модель: для 1D — цифровий опціон без дрейфу; для One-Touch — бар'єрна модель із поправкою Броуді-Глассермана на 1m-свічки Binance; для річних (>60 дн.) — дисконтування під 4.5% річних.")
-    st.write("- Ризик: 1/4 Келлі (корекція -25% для альткоїнів), макс. 10% банкролу на угоду, вхід при Edge >= +4% та спреді <= 12¢.")
-    st.write("- Правило 1D: перед входом звіряйте Price to Beat зі сторінкою Polymarket (оракул Chainlink фіксує старт о 19:00 Київ); з 18:30 до 19:00 нові 1D-угоди не відкриваємо.")
-    st.divider()
-    st.subheader("Стратегія 2: Реверсивні хеджі (Polymarket Buy No/Yes + Bybit/Deribit Call/Put)")
-    st.write("- Формула Індексу: Index = p + (Ask_опціону / |T - K|). Чистий плюс — при Index < 0.995 (з урахуванням комісії Bybit 0.03% від споту).")
-st.write("- Порядок виконання: завжди спочатку купуйте менш ліквідний опціон на біржі (бажано лімітним ордером по Bid), і лише після виконання — акції на Polymarket.")
-st.write("- Достроковий вихід: на місячних угодах оптимально закриватися за 5-7 днів до експірації, коли опціон розпався по Theta, а ставка No коштує 98¢-99¢.")
+    st.markdown("- **EV-сканер (1/4 Келлі):** вхід при Edge >= +4%, спреді <= 12¢, макс. 10% банку на угоду (альткоїни ×0.75). Перед 1D звіряйте PtB зі сторінкою Polymarket; з 18:30 до 19:00 1D не відкриваємо.\n- **Реверс-Хедж (Buy No/Yes + Call/Put):** `Index = p + Ask / |T - K|`. Чистий плюс при `Index < 0.995` (комісія Bybit 0.03% від споту). Завжди спочатку купуйте опціон на біржі, потім акції на Polymarket.")
+
 if sound_on and found_green: play_alert()
-
-*(У репозиторії на GitHub тепер 5 файлів: `engine.py`, `lt_scan.py`, `arb_scan.py`, `app.py` та `requirements.txt` — старий `scanners.py` можна видалити або залишити, він більше не викликається).*
-
-<FollowUp>
