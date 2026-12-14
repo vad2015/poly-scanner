@@ -57,7 +57,7 @@ def scan_call_spreads(spots, budget=200.0):
                             tot = sh * na + qty * sc + fee
                             prof = float(sh) - tot
                             roi = (prof / tot) * 100
-                            card = f"🚨 АРБІТРАЖ {sym}! (Спот: {USD}{sp:,.2f})\n📅 Експірація: {best_e}\n📌 {m.get('question','')}\n1️⃣ Polymarket: {sh} NO по {USD}{na:.3f} = {USD}{sh*na:.2f}\n2️⃣ Bull Call ({k1:g}/{k2:g}): Buy {qty} C{k1:g} (~{USD}{calls[k1]['ask']}) / Sell {qty} C{k2:g} (~{USD}{calls[k2]['bid']}) = {USD}{qty*sc:.2f} + комісія {USD}{fee:.2f}\n💰 Вкладено: {USD}{tot:.2f} | Виплата: {USD}{sh:.2f}\n✅ ЧИСТИЙ ПРИБУТОК: +{USD}{prof:.2f} ({roi:+.1f}%)"
+                            card = f"🚨 АРБІТРАЖ {sym}! (Спот: {USD}{sp:,.2f}) | 📅 Експірація: {best_e} (10:00 Київ)\n📌 {m.get('question','')}\n1️⃣ Polymarket: {sh} NO по {USD}{na:.3f} = {USD}{sh*na:.2f}\n2️⃣ Bull Call ({k1:g}/{k2:g}): Buy {qty} C{k1:g} ({USD}{calls[k1]['ask']}) / Sell {qty} C{k2:g} ({USD}{calls[k2]['bid']}) = {USD}{qty*sc:.2f} + комісія {USD}{fee:.2f}\n💰 Вкладено: {USD}{tot:.2f} | Виплата: {USD}{sh:.2f} | ✅ ПРИБУТОК: {USD}{prof:+.2f} ({roi:+.1f}%)"
                             if prof > 0: found.append((roi, sym, f"{t:g} NO", best_e, f"Bull Call {k1:g}/{k2:g}", tot, prof, roi, card, f"{WEB}/{slug}"))
                             elif roi >= -5.0: near.append((roi, sym, f"{t:g} NO", best_e, f"Bull Call {k1:g}/{k2:g}", tot, prof, roi, card, f"{WEB}/{slug}"))
 
@@ -72,7 +72,7 @@ def scan_call_spreads(spots, budget=200.0):
                             tot = sh * ya + (sh - qty * cr) + fee
                             prof = float(sh) - tot
                             roi = (prof / tot) * 100
-                            card = f"🚨 АРБІТРАЖ {sym}! (Спот: {USD}{sp:,.2f})\n📅 Експірація: {best_e}\n📌 {m.get('question','')}\n1️⃣ Polymarket: {sh} YES по {USD}{ya:.3f} = {USD}{sh*ya:.2f}\n2️⃣ Bear Call ({k1:g}/{k2:g}): Sell {qty} C{k1:g} (~{USD}{calls[k1]['bid']}) / Buy {qty} C{k2:g} (~{USD}{calls[k2]['ask']}) = маржа {USD}{sh-qty*cr:.2f} + комісія {USD}{fee:.2f}\n💰 Задіяно: {USD}{tot:.2f} | Виплата: {USD}{sh:.2f}\n✅ ЧИСТИЙ ПРИБУТОК: +{USD}{prof:.2f} ({roi:+.1f}%)"
+                            card = f"🚨 АРБІТРАЖ {sym}! (Спот: {USD}{sp:,.2f}) | 📅 Експірація: {best_e} (10:00 Київ)\n📌 {m.get('question','')}\n1️⃣ Polymarket: {sh} YES по {USD}{ya:.3f} = {USD}{sh*ya:.2f}\n2️⃣ Bear Call ({k1:g}/{k2:g}): Sell {qty} C{k1:g} ({USD}{calls[k1]['bid']}) / Buy {qty} C{k2:g} ({USD}{calls[k2]['ask']}) = маржа {USD}{sh-qty*cr:.2f} + комісія {USD}{fee:.2f}\n💰 Задіяно: {USD}{tot:.2f} | Виплата: {USD}{sh:.2f} | ✅ ПРИБУТОК: {USD}{prof:+.2f} ({roi:+.1f}%)"
                             if prof > 0: found.append((roi, sym, f"{t:g} YES", best_e, f"Bear Call {k1:g}/{k2:g}", tot, prof, roi, card, f"{WEB}/{slug}"))
                             elif roi >= -5.0: near.append((roi, sym, f"{t:g} YES", best_e, f"Bear Call {k1:g}/{k2:g}", tot, prof, roi, card, f"{WEB}/{slug}"))
     return sorted(found, reverse=True), sorted(near, reverse=True)
