@@ -51,13 +51,13 @@ def scan_arb_pairs(spots, iv_b=0.67, iv_e=0.71):
         opts = []
         if sym in ("BTC", "ETH", "SOL", "XRP"):
             try:
-                for b in requests.get(f"{DERIBIT}/get_book_summary_by_currency?currency={sym}&kind=option", timeout=6).json().get("result", []):
+                for b in requests.get(f"{DERIBIT}/get_book_summary_by_currency?currency={sym}&kind=option", timeout=12).json().get("result", []):
                     pts, ap, up = b.get("instrument_name", "").split("-"), float(b.get("ask_price") or 0), float(b.get("underlying_price") or 0)
                     if len(pts) == 4 and ap > 0 and up > 0:
                         dl = (datetime.strptime(pts[1], "%d%b%y").replace(tzinfo=timezone.utc) - now).total_seconds() / 86400.0
                         if 2.0 <= dl <= 45.0: opts.append((pts[3], float(pts[2]), ap * up, pts[1], "Deribit", dl))
             except Exception: pass
-        if not opts:
+        if not opts and sym not in ("BTC", "ETH"):
             _, sp, iv, days, _, _, _, _, _, _, _ = c_tgs[0]
             step = 1000 if sp > 10000 else (50 if sp > 500 else (5 if sp > 20 else (0.5 if sp > 2 else 0.05)))
             for mult in range(-6, 7):
