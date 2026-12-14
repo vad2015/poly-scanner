@@ -119,8 +119,20 @@ def scan_arb_pairs(spots, iv_b=0.67, iv_e=0.71):
                     if idx <= 1.05:
                         arr, onm = ("↑" if is_up else "↓"), ("Call" if is_up else "Put")
                         pairs.append((idx, sym, arr, tv, f"No {p_no*100:.0f}¢", f"{onm} {USD}{kv:,.2f} ({ex_s})", ask_u, src, f"{sym} {arr} {USD}{tv:,.2f}: No {p_no*100:.0f}¢ + {onm} {USD}{kv:,.2f} ({USD}{ask_u:,.2f} {src}) -> {idx:.3f}"))
-                if (not is_ot) and is_up and ot_c == "P" and kv > tv:
+                                if (not is_ot) and is_up and ot_c == "P" and kv > tv:
                     idx = p_yes + (ask_u / abs(kv - tv))
                     if idx <= 1.05:
                         pairs.append((idx, sym, "↑", tv, f"Yes {p_yes*100:.0f}¢", f"Put {USD}{kv:,.2f} ({ex_s})", ask_u, src, f"{sym} ↑ {USD}{tv:,.2f}: Yes {p_yes*100:.0f}¢ + Put {USD}{kv:,.2f} ({USD}{ask_u:,.2f} {src}) -> {idx:.3f}"))
     return sorted(pairs, key=lambda x: x[0])
+
+RULES_MD = """
+### Стратегія 1: Квантовий EV-сканер (Deribit DVOL + 1/4 Келлі)
+- **Модель:** для 1D — цифровий опціон без дрейфу; для One-Touch — бар'єрна модель із поправкою Броуді-Глассермана на 1m-свічки Binance; для річних (>60 дн.) — дисконтування під 4.5% річних.
+- **Ризик:** 1/4 Келлі (корекція -25% для альткоїнів), макс. 10% банкролу на угоду, вхід при Edge >= +4% та спреді <= 12¢.
+- **Правило 1D:** перед входом звіряйте Price to Beat зі сторінкою Polymarket (оракул Chainlink фіксує старт о 19:00 Київ); з 18:30 до 19:00 нові 1D-угоди не відкриваємо.
+
+### Стратегія 2: Реверсивні хеджі (Polymarket Buy No/Yes + Bybit/Deribit Call/Put)
+- **Формула Індексу:** `Index = p + (Ask_опціону / |T - K|)`. Чистий плюс — при `Index < 0.995` (з урахуванням комісії Bybit 0.03% від споту).
+- **Порядок виконання:** завжди спочатку купуйте менш ліквідний опціон на біржі (бажано лімітним ордером по Bid), і лише після виконання — акції на Polymarket.
+- **Достроковий вихід:** на місячних угодах оптимально закриватися за 5–7 днів до експірації, коли опціон розпався по Theta, а ставка No коштує 98¢–99¢.
+"""
