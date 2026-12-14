@@ -4,6 +4,7 @@ from datetime import datetime, timezone, timedelta
 from lt_scan import *
 from arb_scan import *
 from top_view import *
+from spread_scan import *
 from kb_data import *
 
 st.set_page_config(page_title="Polymarket EV & Hedge Scanner", page_icon="📊", layout="wide")
@@ -25,14 +26,15 @@ sound_on = c3.toggle("🔔 Звук", value=True)
 c4.write("")
 if c4.button("🔄 Оновити", use_container_width=True): st.rerun()
 
-r_wk, t_wk = scan_lt(spots, iv_b, iv_e, "wk", bank)
-r_mo, t_mo = scan_lt(spots, iv_b, iv_e, "mo", bank)
-r_yr, t_yr = scan_lt(spots, iv_b, iv_e, "yr", bank)
+r_wk, _ = scan_lt(spots, iv_b, iv_e, "wk", bank)
+r_mo, _ = scan_lt(spots, iv_b, iv_e, "mo", bank)
+r_yr, _ = scan_lt(spots, iv_b, iv_e, "yr", bank)
 arb_list = scan_arb_pairs(spots, iv_b, iv_e)
+sp_found, sp_near = scan_call_spreads(spots, max(bank, 100.0))
 top20 = collect_top20(spots, iv_b, iv_e, ts, hrs, bank, r_wk, r_mo, r_yr, arb_list)
 
-t0, t1, t2, t3, t4, t5, t6, t7 = st.tabs(["🏆 Топ-20 Угод", "⚡ Сьогодні (1D)", "📆 Дні / Тиждень", "🗓 Місяць", "🏛 Рік", "☀️ Скринер Вилок", "🛡 Калькулятор Хеджу", "📖 База знань"])
-found_green = len(top20) > 0
+t0, t1, t2, t3, t4, t5, t6, t7, t8 = st.tabs(["🏆 Топ-20 Угод", "⚡ Сьогодні (1D)", "📆 Тиждень", "🗓 Місяць", "🏛 Рік", "☀️ Скринер Вилок", "⚖️ Спред-Арбітраж", "🛡 Калькулятор", "📖 База знань"])
+found_green = (len(top20) > 0) or (len(sp_found) > 0)
 
 with t0:
     st.caption("Зведений рейтинг найкращих можливостей з усіх горизонтів (клікніть по назві події, щоб відкрити пул на Polymarket):")
@@ -99,6 +101,15 @@ with t5:
         st.markdown(f'<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:#111827;color:#fff"><th style="padding:7px">Ціль Polymarket (посилання)</th><th>Ставка</th><th>Опціон</th><th>Ask (Джерело)</th><th>Індекс</th></tr></thead><tbody>{a_rows}</tbody></table>', unsafe_allow_html=True)
 
 with t6:
+    st.caption(f"Пошук безризикових зв'язок Bull / Bear Call Spread (Deribit) + живий стакан CLOB (Polymarket) на бюджет {USD}{max(bank,100):.0f}:")
+    all_sp = sp_found + sp_near
+    if not all_sp: st.info("Зараз чистих спред-вилок із ROI ≥ -5% не знайдено (великий спред у стаканах Deribit).")
+    else:
+        for item in all_sp[:5]:
+            if item[0] > 0: st.success(item[8] + f"\n🔗 {item[9]}")
+            else: st.warning(item[8] + f"\n🔗 {item[9]}")
+
+with t7:
     hc1, hc2, hc3, hc4, hc5 = st.columns(5)
     h_coin = hc1.selectbox("Актив", [c[1] for c in COINS])
     h_budget = hc2.number_input("Бюджет угоди", min_value=10.0, value=100.0, step=10.0)
@@ -114,11 +125,11 @@ with t6:
         idx = h_p + (h_ask / corridor)
         exact_c = (h_budget / idx) / corridor
         lots_up = max(step_lot, round((int(exact_c / step_lot) + (1 if exact_c % step_lot > 0 else 0)) * step_lot, 2))
-        opt_cost, bet_usd = round(lots_up * h_ask, 2), round(max(h_budget - round(lots_up * h_ask, 2), 0), 2)
-        shares_no, fee_bybit = bet_usd / h_p, round(sp_now * 0.0003 * lots_up, 2)
-        st.info(f"**Індекс = {idx:.4f}** | Коридор: **{USD}{corridor:,.2f}** | Нога біржі: **{lots_up} лотів ({USD}{opt_cost:.2f})** | Нога Polymarket: **{USD}{bet_usd:.2f} ({shares_no:.1f} акцій)** | Флет: **{shares_no - h_budget - fee_bybit:+.2f}** | Пробій: **{(lots_up * corridor) - h_budget - fee_bybit:+.2f}**")
-
-with t7:
-    st.markdown(KB_FULL)
-
+opt_cost, bet_usd = round(lots_up * h_ask, 2), round(max(h_budget - round(lots_up * h_ask, 2), 0), 2)
+shares_no, fee_bybit = bet_usd / h_p, round(sp_now * 0.0003 * lots_up, 2)
+st.info(f"Індекс = {idx:.4f} | Коридор: {USD}{corridor:,.2f} | Нога біржі: {lots_up} лотів ({USD}{opt_cost:.2f}) | Нога Polymarket: {USD}{bet_usd:.2f} ({shares_no:.1f} акцій) | Флет: {shares_no - h_budget - fee_bybit:+.2f} | Пробій: {(lots_up * corridor) - h_budget - fee_bybit:+.2f}")
+with t8:
+st.markdown(KB_FULL)
 if sound_on and found_green: play_alert()
+
+<FollowUp>
