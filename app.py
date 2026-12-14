@@ -115,15 +115,6 @@ with t6:
         st.info(f"**Індекс = {idx:.4f}** | Коридор: **{USD}{corridor:,.2f}** | Нога біржі: **{lots_up} лотів ({USD}{opt_cost:.2f})** | Нога Polymarket: **{USD}{bet_usd:.2f} ({shares_no:.1f} акцій)** | Флет: **{shares_no - h_budget - fee_bybit:+.2f}** | Пробій: **{(lots_up * corridor) - h_budget - fee_bybit:+.2f}**")
 
 with t7:
-    st.subheader("Стратегія 1: Квантовий EV-сканер (Deribit DVOL + 1/4 Келлі)")
-    st.write("- Модель: для 1D-ринків — цифровий опціон без дрейфу; для One-Touch — бар'єрна модель із поправкою Броуді-Глассермана на 1m-свічки Binance; для річних (>60 дн.) — дисконтування під 4.5% річних.")
-    st.write("- Ризик: 1/4 Келлі (корекція -25% для альткоїнів), макс. 10% банкролу на угоду, вхід при Edge >= +4% та спреді <= 12¢.")
-    st.write("- Правило 1D: перед входом звіряйте Price to Beat зі сторінкою Polymarket (оракул Chainlink фіксує старт о 19:00 Київ); з 18:30 до 19:00 нові 1D-угоди не відкриваємо.")
-    st.divider()
-    st.subheader("Стратегія 2: Реверсивні хеджі (Polymarket Buy No/Yes + Bybit/Deribit Call/Put)")
-    st.write("- Формула Індексу: Index = p + (Ask_опціону / |T - K|). Чистий плюс — при Index < 0.995 (з урахуванням комісії Bybit 0.03% від споту).")
-st.write("- Порядок виконання: завжди спочатку купуйте менш ліквідний опціон на біржі (бажано лімітним ордером по Bid), і лише після виконання — акції на Polymarket.")
-st.write("- Достроковий вихід: на місячних угодах оптимально закриватися за 5-7 днів до експірації, коли опціон розпався по Theta, а ставка No коштує 98¢-99¢.")
-if sound_on and found_green: play_alert()
+    st.markdown(RULES_MD)
 
-<FollowUp>
+if sound_on and found_green: play_alert()
