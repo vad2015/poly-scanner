@@ -130,6 +130,6 @@ with t7:
         st.info(f"**Індекс = {idx:.4f}** | Коридор: **{USD}{corridor:,.2f}** | Нога біржі: **{lots_up} лотів ({USD}{opt_cost:.2f})** | Нога Polymarket: **{USD}{bet_usd:.2f} ({shares_no:.1f} акцій)** | Флет: **{shares_no - h_budget - fee_bybit:+.2f}** | Пробій: **{(lots_up * corridor) - h_budget - fee_bybit:+.2f}**")
 
 with t8:
-    st.markdown(KB_FULL)
+        st.markdown(KB_FULL)
 
 if sound_on and found_green: play_alert()
