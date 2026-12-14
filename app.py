@@ -9,6 +9,7 @@ from kb_data import *
 
 st.set_page_config(page_title="Polymarket EV & Hedge Scanner", page_icon="📊", layout="wide")
 if "overrides" not in st.session_state: st.session_state.overrides = {}
+if "portfolio" not in st.session_state: st.session_state.portfolio = []
 
 def play_alert():
     components.html("<script>try{const c=new(window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.setValueAtTime(587.33,c.currentTime);o.frequency.setValueAtTime(880,c.currentTime+0.12);g.gain.setValueAtTime(0.15,c.currentTime);g.gain.exponentialRampToValueAtTime(0.001,c.currentTime+0.45);o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+0.45)}catch(e){}</script>", height=0)
@@ -18,13 +19,21 @@ iv_b, iv_e = get_iv("BTC"), get_iv("ETH")
 kyiv = (datetime.now(timezone.utc) + timedelta(hours=2)).strftime("%H:%M:%S")
 spots = {c[1]: get_spot(c[2], ms) for c in COINS}
 
-c1, c2, c3, c4 = st.columns([3.2, 1.1, 0.9, 1.1])
+c1, c2, c3, c4, c5 = st.columns([2.9, 1.0, 0.7, 0.9, 1.0])
 c1.markdown(f"### 📊 Polymarket EV & Hedge Scanner ({kyiv} Київ)")
 c1.caption(f"До закриття 1D (19:00): **{int(hrs)}г {int((hrs-int(hrs))*60)}хв** | Deribit DVOL: BTC **{iv_b*100:.1f}%**, ETH **{iv_e*100:.1f}%**")
-bank = c2.number_input("Депозит (USD)", min_value=5.0, max_value=100000.0, value=150.0, step=5.0)
+total_bank = c2.number_input("Депозит (USD)", min_value=5.0, max_value=100000.0, value=150.0, step=5.0)
+locked_usd = sum(p["usd"] for p in st.session_state.portfolio)
+bank = max(total_bank - locked_usd, 5.0)
 sound_on = c3.toggle("🔔 Звук", value=True)
 c4.write("")
-@st.cache_data(ttl=90, show_spinner="Скануємо ринки...")
+tg_btn = c4.button("📲 В Telegram", use_container_width=True)
+c5.write("")
+if c5.button("🔄 Оновити", use_container_width=True):
+    st.cache_data.clear()
+    st.rerun()
+
+@st.cache_data(ttl=90, show_spinner="Скануємо ринки та CLOB...")
 def load_all_scans(spots_in, iv_b_in, iv_e_in, bank_in):
     rw, _ = scan_lt(spots_in, iv_b_in, iv_e_in, "wk", bank_in)
     rm, _ = scan_lt(spots_in, iv_b_in, iv_e_in, "mo", bank_in)
@@ -33,23 +42,27 @@ def load_all_scans(spots_in, iv_b_in, iv_e_in, bank_in):
     sf, sn = scan_call_spreads(spots_in, max(bank_in, 100.0))
     return rw, rm, ry, al, sf, sn
 
-if c4.button("🔄 Оновити", use_container_width=True):
-    st.cache_data.clear()
-    st.rerun()
-
 r_wk, r_mo, r_yr, arb_list, sp_found, sp_near = load_all_scans(spots, iv_b, iv_e, bank)
 top20 = collect_top20(spots, iv_b, iv_e, ts, hrs, bank, r_wk, r_mo, r_yr, arb_list)
 
+if tg_btn:
+    tok, cid_tg = st.secrets.get("TELEGRAM_TOKEN", ""), st.secrets.get("TELEGRAM_CHAT_ID", "")
+    if not tok or not cid_tg: st.warning("Додайте TELEGRAM_TOKEN та TELEGRAM_CHAT_ID у Settings -> Secrets на Streamlit Cloud.")
+    else:
+        msg_lines = [f"🏆 <b>ТОП-5 УГОД POLYMARKET ({kyiv} Київ)</b>\nВільний банк: <b>{USD}{bank:.2f}</b>\n"]
+        for i, x in enumerate(top20[:5], 1): msg_lines.append(f"{i}. <b>{x[2]}</b> ({x[1]}) по {x[3]} | {x[4]} | {x[5]}\n🔗 <a href='{x[7]}'>Відкрити пул</a>")
+        if send_tg_msg(tok, cid_tg, "\n".join(msg_lines)): st.toast("✅ Шпаргалку надіслано в Telegram!")
+        else: st.error("Помилка відправки в Telegram")
 
-t0, t1, t2, t3, t4, t5, t6, t7, t8 = st.tabs(["🏆 Топ-20 Угод", "⚡ Сьогодні (1D)", "📆 Тиждень", "🗓 Місяць", "🏛 Рік", "☀️ Скринер Вилок", "⚖️ Спред-Арбітраж", "🛡 Калькулятор", "📖 База знань"])
+t0, t1, t2, t3, t4, t5, t6, t7, t8, t9 = st.tabs(["🏆 Топ-20 Угод", "⚡ Сьогодні (1D)", "📆 Тиждень", "🗓 Місяць", "🏛 Рік", "☀️ Скринер Вилок", "⚖️ Спред-Арбітраж", "🛡 Калькулятор", "📒 Портфель", "📖 База знань"])
 found_green = (len(top20) > 0) or (len(sp_found) > 0)
 
 with t0:
-    st.caption("Зведений рейтинг найкращих можливостей з усіх горизонтів (клікніть по назві події, щоб відкрити пул на Polymarket):")
-    if not top20: st.info("Зараз сильних перекосів з Edge >= +4% не знайдено — перевірте ручні корекції у вкладці 1D.")
+    st.caption(f"Вільний банк для ставок ¼ Келлі: **{USD}{bank:.2f}** (у позиціях: {USD}{locked_usd:.2f}). Клікніть по назві події, щоб відкрити пул:")
+    if not top20: st.info("Зараз сильних перекосів з Edge >= +4% не знайдено.")
     else:
         t_rows = "".join([f'<tr style="background:#f0fdf4"><td><b>{i+1}.</b> {x[1]}</td><td><a href="{x[7]}" target="_blank">{x[2]}</a></td><td>{x[3]}</td><td><b style="color:#059669">{x[4]}</b></td><td><b>{x[5]}</b></td><td style="font-size:12px;color:#374151">{x[6]}</td></tr>' for i, x in enumerate(top20)])
-        st.markdown(f'<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:#111827;color:#fff"><th style="padding:7px">Горизонт</th><th>Подія (посилання)</th><th>Ціна</th><th>Перевага / Індекс</th><th>Рекомендація</th><th>Короткий опис угоди</th></tr></thead><tbody>{t_rows}</tbody></table>', unsafe_allow_html=True)
+        st.markdown(f'<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:#111827;color:#fff"><th style="padding:7px">Горизонт</th><th>Подія (посилання)</th><th>Ціна</th><th>Перевага / Індекс</th><th>Рекомендація</th><th>Опис та глибина CLOB</th></tr></thead><tbody>{t_rows}</tbody></table>', unsafe_allow_html=True)
 
 with t1:
     with st.expander("🛠 Ручна корекція стакана або PtB"):
@@ -109,7 +122,6 @@ with t5:
         st.markdown(f'<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:#111827;color:#fff"><th style="padding:7px">Ціль Polymarket (посилання)</th><th>Ставка</th><th>Опціон</th><th>Ask (Джерело)</th><th>Індекс</th></tr></thead><tbody>{a_rows}</tbody></table>', unsafe_allow_html=True)
 
 with t6:
-    st.caption(f"Пошук безризикових зв'язок Bull / Bear Call Spread (Deribit) + живий стакан CLOB (Polymarket) на бюджет {USD}{max(bank,100):.0f}:")
     all_sp = sp_found + sp_near
     if not all_sp: st.info("Зараз чистих спред-вилок із ROI ≥ -5% не знайдено (великий спред у стаканах Deribit).")
     else:
@@ -121,55 +133,41 @@ with t7:
     hc1, hc2, hc3, hc4, hc5 = st.columns(5)
     h_coin = hc1.selectbox("Актив", [c[1] for c in COINS])
     h_budget = hc2.number_input("Бюджет угоди", min_value=10.0, value=100.0, step=10.0)
-    h_p = hc3.number_input("Ціна No / Yes", min_value=0.01, max_value=0.99, value=0.91, step=0.01, format="%.3f")
-    h_t = hc4.number_input("Ціль Polymarket T", min_value=0.1, value=60000.0 if h_coin=="BTC" else (2000.0 if h_coin=="ETH" else 80.0), step=1.0)
-    h_k = hc5.number_input("Страйк біржі K", min_value=0.1, value=55000.0 if h_coin=="BTC" else (1850.0 if h_coin=="ETH" else 71.0), step=1.0)
-    hc6, _ = st.columns([1, 3])
-    h_ask = hc6.number_input("Ask опціону", min_value=0.01, value=380.0 if h_coin=="BTC" else (12.0 if h_coin=="ETH" else 0.70), step=0.1)
-    corridor = abs(h_t - h_k)
-    step_lot = {"BTC": 0.01, "ETH": 0.1, "SOL": 1.0, "XRP": 10.0, "BNB": 0.1, "DOGE": 100.0, "HYPE": 1.0}[h_coin]
-    sp_now = spots[h_coin][0]
-    if corridor > 0:
-        idx = h_p + (h_ask / corridor)
-        exact_c = (h_budget / idx) / corridor
-        lots_up = max(step_lot, round((int(exact_c / step_lot) + (1 if exact_c % step_lot > 0 else 0)) * step_lot, 2))
-        opt_cost, bet_usd = round(lots_up * h_ask, 2), round(max(h_budget - round(lots_up * h_ask, 2), 0), 2)
-        shares_no, fee_bybit = bet_usd / h_p, round(sp_now * 0.0003 * lots_up, 2)
-        st.info(f"**Індекс = {idx:.4f}** | Коридор: **{USD}{corridor:,.2f}** | Нога біржі: **{lots_up} лотів ({USD}{opt_cost:.2f})** | Нога Polymarket: **{USD}{bet_usd:.2f} ({shares_no:.1f} акцій)** | Флет: **{shares_no - h_budget - fee_bybit:+.2f}** | Пробій: **{(lots_up * corridor) - h_budget - fee_bybit:+.2f}**")
-
+h_p = hc3.number_input("Ціна No / Yes", min_value=0.01, max_value=0.99, value=0.91, step=0.01, format="%.3f")
+h_t = hc4.number_input("Ціль Polymarket T", min_value=0.1, value=60000.0 if h_coin=="BTC" else (2000.0 if h_coin=="ETH" else 80.0), step=1.0)
+h_k = hc5.number_input("Страйк біржі K", min_value=0.1, value=55000.0 if h_coin=="BTC" else (1850.0 if h_coin=="ETH" else 71.0), step=1.0)
+hc6, _ = st.columns([1, 3])
+h_ask = hc6.number_input("Ask опціону", min_value=0.01, value=380.0 if h_coin=="BTC" else (12.0 if h_coin=="ETH" else 0.70), step=0.1)
+corridor = abs(h_t - h_k)
+step_lot = {"BTC": 0.01, "ETH": 0.1, "SOL": 1.0, "XRP": 10.0, "BNB": 0.1, "DOGE": 100.0, "HYPE": 1.0}[h_coin]
+sp_now = spots[h_coin][0]
+if corridor > 0:
+idx = h_p + (h_ask / corridor)
+exact_c = (h_budget / idx) / corridor
+lots_up = max(step_lot, round((int(exact_c / step_lot) + (1 if exact_c % step_lot > 0 else 0)) * step_lot, 2))
+opt_cost, bet_usd = round(lots_up * h_ask, 2), round(max(h_budget - round(lots_up * h_ask, 2), 0), 2)
+shares_no, fee_bybit = bet_usd / h_p, round(sp_now * 0.0003 * lots_up, 2)
+st.info(f"Індекс = {idx:.4f} | Коридор: {USD}{corridor:,.2f} | Нога біржі: {lots_up} лотів ({USD}{opt_cost:.2f}) | Нога Polymarket: {USD}{bet_usd:.2f} ({shares_no:.1f} акцій) | Флет: {shares_no - h_budget - fee_bybit:+.2f} | Пробій: {(lots_up * corridor) - h_budget - fee_bybit:+.2f}")
 with t8:
-                        st.markdown(f'<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:#111827;color:#fff"><th style="padding:7px">Ціль Polymarket (посилання)</th><th>Ставка</th><th>Опціон</th><th>Ask (Джерело)</th><th>Індекс</th></tr></thead><tbody>{a_rows}</tbody></table>', unsafe_allow_html=True)
-
-with t6:
-    st.caption(f"Пошук безризикових зв'язок Bull / Bear Call Spread (Deribit) + живий стакан CLOB (Polymarket) на бюджет {USD}{max(bank,100):.0f}:")
-    all_sp = sp_found + sp_near
-    if not all_sp: st.info("Зараз чистих спред-вилок із ROI ≥ -5% не знайдено (великий спред у стаканах Deribit).")
-    else:
-        for item in all_sp[:5]:
-            if item[0] > 0: st.success(item[8] + f"\n🔗 {item[9]}")
-            else: st.warning(item[8] + f"\n🔗 {item[9]}")
-
-with t7:
-    hc1, hc2, hc3, hc4, hc5 = st.columns(5)
-    h_coin = hc1.selectbox("Актив", [c[1] for c in COINS])
-    h_budget = hc2.number_input("Бюджет угоди", min_value=10.0, value=100.0, step=10.0)
-    h_p = hc3.number_input("Ціна No / Yes", min_value=0.01, max_value=0.99, value=0.91, step=0.01, format="%.3f")
-    h_t = hc4.number_input("Ціль Polymarket T", min_value=0.1, value=60000.0 if h_coin=="BTC" else (2000.0 if h_coin=="ETH" else 80.0), step=1.0)
-    h_k = hc5.number_input("Страйк біржі K", min_value=0.1, value=55000.0 if h_coin=="BTC" else (1850.0 if h_coin=="ETH" else 71.0), step=1.0)
-    hc6, _ = st.columns([1, 3])
-    h_ask = hc6.number_input("Ask опціону", min_value=0.01, value=380.0 if h_coin=="BTC" else (12.0 if h_coin=="ETH" else 0.70), step=0.1)
-    corridor = abs(h_t - h_k)
-    step_lot = {"BTC": 0.01, "ETH": 0.1, "SOL": 1.0, "XRP": 10.0, "BNB": 0.1, "DOGE": 100.0, "HYPE": 1.0}[h_coin]
-    sp_now = spots[h_coin][0]
-    if corridor > 0:
-        idx = h_p + (h_ask / corridor)
-        exact_c = (h_budget / idx) / corridor
-        lots_up = max(step_lot, round((int(exact_c / step_lot) + (1 if exact_c % step_lot > 0 else 0)) * step_lot, 2))
-        opt_cost, bet_usd = round(lots_up * h_ask, 2), round(max(h_budget - round(lots_up * h_ask, 2), 0), 2)
-        shares_no, fee_bybit = bet_usd / h_p, round(sp_now * 0.0003 * lots_up, 2)
-        st.info(f"**Індекс = {idx:.4f}** | Коридор: **{USD}{corridor:,.2f}** | Нога біржі: **{lots_up} лотів ({USD}{opt_cost:.2f})** | Нога Polymarket: **{USD}{bet_usd:.2f} ({shares_no:.1f} акцій)** | Флет: **{shares_no - h_budget - fee_bybit:+.2f}** | Пробій: **{(lots_up * corridor) - h_budget - fee_bybit:+.2f}**")
-
-with t8:
-    st.markdown(KB_FULL)
-
+st.markdown("#### 📒 Журнал активних позицій (автоматично коригує вільний банк для ¼ Келлі)")
+pc1, pc2, pc3, pc4 = st.columns([2.2, 1, 1.2, 1])
+p_name = pc1.text_input("Подія та напрямок", placeholder="Напр. XRP дотик $0.80 YES")
+p_usd = pc2.number_input("Вкладено (USD)", min_value=1.0, value=10.0, step=1.0)
+p_exp = pc3.date_input("Дата закриття")
+pc4.write("")
+if pc4.button("➕ Додати", use_container_width=True) and p_name:
+st.session_state.portfolio.append({"name": p_name, "usd": p_usd, "exp": str(p_exp)})
+st.rerun()
+if st.session_state.portfolio:
+for idx_p, item in enumerate(st.session_state.portfolio):
+d_rem = (datetime.strptime(item["exp"], "%Y-%m-%d").date() - datetime.now(timezone.utc).date()).days
+theta_tip = "🔥 Пора фіксувати прибуток по Theta!" if 0 <= d_rem <= 6 else f"залишилось {d_rem} дн."
+col_a, col_b = st.columns([5, 1])
+col_a.write(f"{idx_p+1}. {item['name']} — {USD}{item['usd']:.2f} (до {item['exp']}, {theta_tip})")
+if col_b.button("✖ Закрити", key=f"del_{idx_p}"):
+st.session_state.portfolio.pop(idx_p)
+st.rerun()
+else: st.info("Поки що активних угод у журналі немає — увесь депозит вільний.")
+with t9:
+st.markdown(KB_FULL)
 if sound_on and found_green: play_alert()
