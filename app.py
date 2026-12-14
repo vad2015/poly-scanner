@@ -8,14 +8,6 @@ st.set_page_config(page_title="Polymarket EV Scanner", page_icon="📊", layout=
 if "overrides" not in st.session_state:
     st.session_state.overrides = {}
 
-def kelly_custom(p, ask, alt, bank):
-    if ask <= 0.01 or ask >= 0.99 or p <= ask:
-        return 0, 0.0
-    b = (1.0 - ask) / ask
-    st_usd = min(bank * ((b * p - (1.0 - p)) / b) * KELLY * (0.75 if alt else 1.0), bank * 0.10)
-    sh = int(st_usd // ask)
-    return sh, round(sh * ask, 2)
-
 def play_alert():
     components.html("""<script>
     try {
@@ -58,7 +50,7 @@ with t1:
         col1, col2, col3, col4, col5 = st.columns([1.2, 1.5, 1.5, 1, 1])
         sym = col1.selectbox("Монета", [c[1] for c in COINS])
         key = col2.selectbox("Параметр", ["up", "down", "ptb"], format_func=lambda x: {"up": "UP Ask (¢)", "down": "DOWN Ask (¢)", "ptb": "PtB ($)"}[x])
-        val = col3.text_input("Значення", placeholder="Напр. 27 або 1465.27")
+        val = col3.text_input("Значення", placeholder="Напр. 27 або 47310.50")
         if col4.button("ОК", use_container_width=True) and val:
             try:
                 v = float(val.replace(",", "."))
@@ -92,17 +84,23 @@ with t1:
                 ac, mc, ec, oc = "Немає даних", f"{p*100:.1f}%", "-", "Уточніть ціну"
             else:
                 ed, ev = p - a, (p / a) - 1.0
-                sh, usd = kelly_custom(p, a, alt, bank)
+                sh, usd = calc_kelly(p, a, alt, bank)
                 ac, mc = f"${a:.3f} ({a*100:.0f}%)", f"{p*100:.1f}%"
                 clr = "#059669" if ed >= MIN_EDGE else "#dc2626"
                 ec = f'<span style="color:{clr};font-weight:bold">Edge {ed*100:+.1f}% / EV {ev*100:+.1f}%</span>'
-                if abs(dist) < MIN_DIST: oc = f"Пропуск (запас {abs(dist)*100:.2f}% < 0.3%)"
-                elif ed < MIN_EDGE: oc = "Пропуск (Edge < +4%)"
+                oracle_mismatch = ("ptb" not in ov) and (abs(dist) > 0.0045) and (0.45 <= a <= 0.55)
+                if oracle_mismatch:
+                    oc = '<span style="color:#d97706;font-weight:bold">⚠️ Звір PtB на Polymarket</span>'
+                elif abs(dist) < MIN_DIST:
+                    oc = f"Пропуск (запас {abs(dist)*100:.2f}% < 0.3%)"
+                elif ed < MIN_EDGE:
+                    oc = "Пропуск (Edge < +4%)"
                 elif sh >= 1:
                     bg, found_green = "background:#ecfdf5", True
                     oc = f'<b style="color:#059669">BUY ${usd:.2f}</b> ({sh} акц., макс ${p-0.04:.2f})'
                     top.append((ev, f"**{sym} {side}** по ${a:.2f} ({sh} акц. / ${usd:.2f}, EV {ev*100:+.1f}%)"))
-                else: oc = "Пропуск (малий обсяг)"
+                else:
+                    oc = "Пропуск (малий обсяг)"
             rows.append(f'<tr style="{bg}"><td>{nm}</td><td><b>{side}</b></td><td>${ptb:,.4f} vs ${sp:,.4f} ({dist*100:+.2f}%)</td><td>{ac}</td><td>{mc}</td><td>{ec}</td><td>{oc}</td></tr>')
 
     st.markdown(f'<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:#111827;color:#fff"><th style="padding:7px">Актив</th><th>Напрямок</th><th>PtB vs Спот</th><th>Polymarket</th><th>Deribit</th><th>Edge / EV</th><th>Ордер ¼ Келлі (${bank:.0f})</th></tr></thead><tbody>{"".join(rows)}</tbody></table>', unsafe_allow_html=True)
@@ -110,12 +108,12 @@ with t1:
 
 for tab_obj, mode in [(t2, "wk"), (t3, "mo"), (t4, "yr")]:
     with tab_obj:
-        r_lt, t_lt = scan_lt(spots, iv_b, iv_e, mode)
+        r_lt, t_lt = scan_lt(spots, iv_b, iv_e, mode, bank)
         if not r_lt:
             st.info("На цьому горизонті активних пулів зараз не знайдено.")
         else:
             if t_lt: found_green = True
-            st.markdown(f'<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:#111827;color:#fff"><th style="padding:7px">Подія та дата</th><th>Рівень</th><th>Контракт</th><th>Polymarket</th><th>Модель</th><th>Edge / EV</th><th>Ордер ¼ Келлі</th></tr></thead><tbody>{"".join(r_lt)}</tbody></table>', unsafe_allow_html=True)
+            st.markdown(f'<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:#111827;color:#fff"><th style="padding:7px">Подія та дата</th><th>Рівень</th><th>Контракт</th><th>Polymarket</th><th>Модель</th><th>Edge / EV</th><th>Ордер ¼ Келлі (${bank:.0f})</th></tr></thead><tbody>{"".join(r_lt)}</tbody></table>', unsafe_allow_html=True)
             if t_lt:
                 st.success("**🎯 Топ-угоди:** " + "; ".join([x for _, x in sorted(t_lt, reverse=True)[:3]]))
 
