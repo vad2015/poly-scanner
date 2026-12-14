@@ -50,15 +50,18 @@ def get_poly_1d(slug, ts):
     except Exception: pass
     return None, None
 
-def calc_prob(sp, st, iv, hrs, ot=False):
+def calc_prob(sp, st, iv, hrs, ot=False, below=False):
     T = hrs / 8760.0
-    if T <= 0 or iv <= 0: return (1.0, 0.0) if sp >= st else (0.0, 1.0)
+    if T <= 0 or iv <= 0:
+        win = (sp < st) if below else (sp >= st)
+        return (1.0, 0.0) if win else (0.0, 1.0)
     if ot:
         if (st > sp and sp >= st) or (st < sp and sp <= st): return 1.0, 0.0
         d = abs(math.log(st / sp)) / (iv * math.sqrt(T))
         ph = min(max(2.0 * (0.5 * (1.0 - math.erf(d / math.sqrt(2.0)))), 0.005), 0.995)
         return ph, 1.0 - ph
-    p = 0.5 * (1.0 + math.erf(((math.log(sp/st) - 0.5*(iv**2)*T)/(iv*math.sqrt(T))) / math.sqrt(2.0)))
+    p_above = 0.5 * (1.0 + math.erf(((math.log(sp/st) - 0.5*(iv**2)*T)/(iv*math.sqrt(T))) / math.sqrt(2.0)))
+    p = (1.0 - p_above) if below else p_above
     return p, 1.0 - p
 
 def calc_kelly(p, ask, alt):
@@ -70,7 +73,7 @@ def calc_kelly(p, ask, alt):
 
 def scan_lt(spots, iv_b, iv_e, mode):
     now = datetime.now(timezone.utc)
-    rows, top, seen = [], [], set()
+    rows, top, seen_ev, seen_row = [], [], set(), set()
     d_min, d_max = (0.3, 10.5) if mode == "wk" else ((10.5, 45.0) if mode == "mo" else (45.0, 9999.0))
     evs = []
     for tag_s in ("crypto-prices", "crypto"):
@@ -80,11 +83,11 @@ def scan_lt(spots, iv_b, iv_e, mode):
         except Exception: pass
     for ev_obj in evs:
         eid = ev_obj.get("id")
-        if eid in seen: continue
-        seen.add(eid)
+        if eid in seen_ev: continue
+        seen_ev.add(eid)
         title = ev_obj.get("title", "")
         tl = title.lower()
-        if not any(w in tl for w in ("above", "hit", "reach", "dip", "price", "between")): continue
+        if not any(w in tl for w in ("above", "below", "hit", "reach", "dip", "price")): continue
         sym = next((v for k, v in NAMES.items() if re.search(rf"\b{k}\b", tl)), None)
         if not sym or sym not in spots: continue
         sp, (dv, beta) = spots[sym][0], META[sym]
@@ -97,10 +100,13 @@ def scan_lt(spots, iv_b, iv_e, mode):
         days = hrs / 24.0
         if not (d_min <= days <= d_max): continue
         yr = f" {edt.year}" if mode == "yr" else ""
-        lbl = f"{sym}: {'торкнеться до' if is_ot else 'закриття на'} {edt.day} {MON_UA.get(edt.strftime('%b'), edt.strftime('%b'))}{yr} ({days:.0f}д)"
         for m in ev_obj.get("markets", []):
-            q = (m.get("groupItemTitle", "") + " " + m.get("question", "")).strip() or title
-            nums = [float(x.replace(",", "")) for x in re.findall(r"\$?([0-9][0-9,]*(?:\.[0-9]+)?)", q)]
+            raw_q = (m.get("groupItemTitle", "") + " " + m.get("question", "")).strip() or title
+            ql = raw_q.lower()
+            if "between" in ql: continue
+            is_below = any(w in ql for w in ("below", "under", "less than"))
+            clean_q = re.sub(r"\b202[4-9]\b", "", raw_q)
+            nums = [float(x.replace(",", "")) for x in re.findall(r"\$?([0-9][0-9,]*(?:\.[0-9]+)?)", clean_q)]
             lim = 2.5 if mode == "yr" else 0.65
             strike = next((n for n in nums if (1.0 - min(lim, 0.90)) * sp <= n <= (1.0 + lim) * sp), 0)
             try: pr = json.loads(m.get("outcomePrices", "[]"))
@@ -108,11 +114,16 @@ def scan_lt(spots, iv_b, iv_e, mode):
             if strike <= 0 or len(pr) < 2: continue
             ay, an = float(pr[0]), float(pr[1])
             if ay <= 0.02 or an <= 0.02: continue
-            if is_ot and ((strike > sp and "dip" in q.lower()) or (strike < sp and "reach" in q.lower())): continue
-            py, pn = calc_prob(sp, strike, iv, hrs, ot=is_ot)
+            if is_ot and ((strike > sp and "dip" in ql) or (strike < sp and "reach" in ql)): continue
+            py, pn = calc_prob(sp, strike, iv, hrs, ot=is_ot, below=is_below)
+            kind = "торкнеться до" if is_ot else ("нижче на" if is_below else "вище на")
+            lbl = f"{sym}: {kind} {edt.day} {MON_UA.get(edt.strftime('%b'), edt.strftime('%b'))}{yr} ({days:.0f}д)"
             for side, p, a in [("YES", py, ay), ("NO", pn, an)]:
+                rkey = (sym, round(strike, 2), edt.date(), is_ot, is_below, side)
+                if rkey in seen_row: continue
+                seen_row.add(rkey)
                 ed, ev = p - a, (p/a) - 1.0
-                if ed < -0.25: continue
+                if ed < -0.15: continue
                 sh, usd = calc_kelly(p, a, sym not in ("BTC", "ETH"))
                 bg = "background:#ecfdf5" if (ed >= MIN_EDGE and sh >= 1) else ""
                 oc = f'<b style="color:#059669">BUY ${usd:.2f}</b> ({sh} акц., макс ${p-0.03:.2f})' if bg else "Спостерігати"
