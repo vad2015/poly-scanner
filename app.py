@@ -17,13 +17,16 @@ def play_alert():
 
 ts, ms, hrs = get_win()
 iv_b, iv_e = get_iv("BTC"), get_iv("ETH")
+sma200, ema200 = get_btc_200w()
 kyiv = (datetime.now(timezone.utc) + timedelta(hours=2)).strftime("%H:%M:%S")
 spots = {c[1]: get_spot(c[2], ms) for c in COINS}
+btc_sp = spots["BTC"][0]
+tr_200 = f"🟢 UP-тренд (>200W SMA {USD}{sma200:,.0f})" if (sma200 > 0 and btc_sp >= sma200) else (f"🔴 DOWN-тренд (<200W SMA {USD}{sma200:,.0f})" if sma200 > 0 else "")
 
 c1, c2, c3, c4, c5 = st.columns([2.9, 1.0, 0.7, 0.9, 1.0])
 c1.markdown(f"### 📊 Polymarket EV & Hedge Scanner ({kyiv} Київ)")
-iv_regime = "🟢 Низька IV (дешеві опціони для хеджу)" if iv_b < 0.52 else ("🟡 Нормальна IV" if iv_b < 0.65 else "🔴 Висока IV (дорогі опціони, шукаємо лімітки)")
-c1.caption(f"До закриття 1D (19:00): **{int(hrs)}г {int((hrs-int(hrs))*60)}хв** | Deribit DVOL: BTC **{iv_b*100:.1f}%**, ETH **{iv_e*100:.1f}%** | {iv_regime}")
+iv_regime = "🟢 Низька IV" if iv_b < 0.52 else ("🟡 Норм. IV" if iv_b < 0.65 else "🔴 Висока IV")
+c1.caption(f"1D до 19:00: **{int(hrs)}г {int((hrs-int(hrs))*60)}хв** | DVOL: BTC **{iv_b*100:.1f}%** ({iv_regime}) | **{tr_200}** (EMA: {USD}{ema200:,.0f})")
 total_bank = c2.number_input("Депозит (USD)", min_value=5.0, max_value=100000.0, value=150.0, step=5.0)
 locked_usd = sum(p["usd"] for p in st.session_state.portfolio)
 bank = max(total_bank - locked_usd, 5.0)
