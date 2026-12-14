@@ -10,6 +10,7 @@ def scan_lt(spots, iv_b, iv_e, mode, bank=BANKROLL):
     now = datetime.now(timezone.utc)
     rows, top, seen_ev, seen_row = [], [], set(), set()
     d_min, d_max = (0.3, 10.5) if mode == "wk" else ((10.5, 45.0) if mode == "mo" else (45.0, 9999.0))
+    chains = {"BTC": get_deribit_chains("BTC"), "ETH": get_deribit_chains("ETH")} if mode in ("wk", "mo") else {}
     evs = []
     for tag_s in ("crypto-prices", "crypto"):
         try:
@@ -49,9 +50,20 @@ def scan_lt(spots, iv_b, iv_e, mode, bank=BANKROLL):
             ay, an = round(ask, 3), round(1.0 - bid, 3)
             if is_ot and ((strike > sp and "dip" in ql) or (strike < sp and "reach" in ql)): continue
             py, pn = calc_prob(sp, strike, iv, hrs, ot=is_ot, below=is_below)
+            if (not is_ot) and sym in chains and chains[sym]:
+                be = min(chains[sym].keys(), key=lambda e: abs((datetime.strptime(e, "%d%b%y").replace(tzinfo=timezone.utc) - edt).days))
+                if abs((datetime.strptime(be, "%d%b%y").replace(tzinfo=timezone.utc) - edt).days) <= 2:
+                    ks = sorted(chains[sym][be].keys())
+                    if strike in ks and 0 < ks.index(strike) < len(ks) - 1:
+                        ix = ks.index(strike)
+                        bf_y = max(0.01, min(0.99, (chains[sym][be][ks[ix-1]] - chains[sym][be][ks[ix+1]]) / (ks[ix+1] - ks[ix-1])))
+                        py = round((py + (1.0 - bf_y if is_below else bf_y)) / 2.0, 4)
+                        pn = round(1.0 - py, 4)
+            ids = json.loads(m.get("clobTokenIds", "[]"))
+            tid_y, tid_n = (ids[0], ids[1]) if len(ids) >= 2 else ("", "")
             kind = "торкнеться до" if is_ot else ("нижче на" if is_below else "вище на")
             lbl = f"{sym}: {kind} {edt.day} {MON_UA.get(edt.strftime('%b'), edt.strftime('%b'))}{yr} ({days:.0f}д)"
-            for side, p, a in [("YES", py, ay), ("NO", pn, an)]:
+            for side, p, a, tid in [("YES", py, ay, tid_y), ("NO", pn, an, tid_n)]:
                 rkey = (sym, round(strike, 2), edt.date(), is_ot, is_below, side)
                 if rkey in seen_row: continue
                 seen_row.add(rkey)
@@ -60,6 +72,5 @@ def scan_lt(spots, iv_b, iv_e, mode, bank=BANKROLL):
                 sh, usd = calc_kelly(p, a, sym not in ("BTC", "ETH"), bank)
                 bg = "background:#ecfdf5" if (ed >= MIN_EDGE and sh >= 1) else ""
                 oc = f'<b style="color:#059669">BUY {USD}{usd:.2f}</b> ({sh} акц., макс {USD}{p-0.03:.2f})' if bg else "Спостерігати"
-                if bg: top.append((ev, f"{lbl} ({USD}{strike:,.2f}) — **{side}** по {USD}{a:.2f} (EV {ev*100:+.1f}%)"))
-                rows.append((ed, f'<tr style="{bg}"><td><a href="{WEB}/{ev_slug}" target="_blank">{lbl}</a></td><td><b>{USD}{strike:,.2f}</b> ({(strike-sp)/sp*100:+.1f}%)</td><td><b>{side}</b></td><td>{USD}{a:.3f}</td><td>{p*100:.1f}%</td><td style="color:{"#059669" if bg else "#6b7280"}"><b>Edge {ed*100:+.1f}%</b> / EV {ev*100:+.1f}%</td><td>{oc}</td></tr>'))
+                rows.append((ed, f'<tr data-tid="{tid}" style="{bg}"><td><a href="{WEB}/{ev_slug}" target="_blank">{lbl}</a></td><td><b>{USD}{strike:,.2f}</b> ({(strike-sp)/sp*100:+.1f}%)</td><td><b>{side}</b></td><td>{USD}{a:.3f}</td><td>{p*100:.1f}%</td><td style="color:{"#059669" if bg else "#6b7280"}"><b>Edge {ed*100:+.1f}%</b> / EV {ev*100:+.1f}%</td><td>{oc}</td></tr>'))
     return [x[1] for x in sorted(rows, reverse=True, key=lambda x: x[0])[:35]], top
