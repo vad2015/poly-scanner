@@ -1,38 +1,36 @@
 import json, requests
 import streamlit as st
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, timedelta
 from engine import *
 
-def get_poly_resolved(slug_prefix, limit=120):
-    res = {}
+def fetch_one_res(slug):
     try:
-        r = requests.get(f"{POLY}/events?closed=true&limit={limit}&order=endDate&ascending=false", timeout=8).json()
-        for ev in (r if isinstance(r, list) else []):
-            sl = ev.get("slug", "")
-            if not sl.startswith(slug_prefix): continue
-            parts = sl.split("-")
-            if not parts[-1].isdigit(): continue
-            ts_val = int(parts[-1])
-            mkts = ev.get("markets", [])
-            if not mkts: continue
-            op = json.loads(mkts[0].get("outcomePrices", "[]"))
+        r = requests.get(f"{POLY}/events?slug={slug}", timeout=5).json()
+        if isinstance(r, list) and r and r[0].get("markets"):
+            m = r[0]["markets"][0]
+            if not m.get("closed"): return None
+            op = json.loads(m.get("outcomePrices", "[]"))
             if len(op) >= 2:
-                if float(op[0]) >= 0.95: res[ts_val] = "UP"
-                elif float(op[1]) >= 0.95: res[ts_val] = "DOWN"
+                if float(op[0]) >= 0.95: return "UP"
+                if float(op[1]) >= 0.95: return "DOWN"
     except Exception: pass
-    return res
+    return None
 
-def render_day_matrix(day_dt, m1d, m4h, m1h):
+def render_day_matrix(day_dt, slug):
     st_utc = datetime(day_dt.year, day_dt.month, day_dt.day, 17, 0, tzinfo=timezone.utc)
     st_ts = int(st_utc.timestamp())
 
-    d_res = m1d.get(st_ts)
+    slugs = [f"{slug}-updown-1d-{st_ts}"]
+    slugs += [f"{slug}-updown-4h-{st_ts + 14400 * i}" for i in range(6)]
+    slugs += [f"{slug}-updown-1h-{st_ts + 3600 * i}" for i in range(24)]
+
+    with ThreadPoolExecutor(max_workers=16) as ex:
+        res = list(ex.map(fetch_one_res, slugs))
+
+    d_res, r4, r1 = res[0], res[1:7], res[7:31]
     u1d, d1d = (1 if d_res == "UP" else 0), (1 if d_res == "DOWN" else 0)
-
-    r4 = [m4h.get(st_ts + 14400 * i) for i in range(6)]
     u4h, d4h = r4.count("UP"), r4.count("DOWN")
-
-    r1 = [m1h.get(st_ts + 3600 * i) for i in range(24)]
     u1h, d1h = r1.count("UP"), r1.count("DOWN")
 
     hrs_lbl = ["1","2","3","4","5","6","7","8","9","10","11","12"] * 2
@@ -61,11 +59,7 @@ def render_day_matrix(day_dt, m1d, m4h, m1h):
 def render_stats_tab():
     st.markdown("#### 📈 Офіційна статистика Polymarket: Daily / 4 Hours / 1 Hour (цикл 19:00–19:00 Київ)")
     sym = st.selectbox("Оберіть монету", ["BTC", "ETH", "SOL", "XRP"], key="st_coin")
-    slug = sym.lower()
-    m1d = get_poly_resolved(f"{slug}-updown-1d-", 30)
-    m4h = get_poly_resolved(f"{slug}-updown-4h-", 80)
-    m1h = get_poly_resolved(f"{slug}-updown-1h-", 180)
     now_utc = datetime.now(timezone.utc)
-    base_d = now_utc.date() if now_utc.hour >= 17 else (now_utc - timedelta(days=1)).date()
-    for shift in range(4):
-        render_day_matrix(base_d - timedelta(days=shift), m1d, m4h, m1h)
+    base_d = (now_utc - timedelta(days=1)).date() if now_utc.hour >= 17 else (now_utc - timedelta(days=2)).date()
+    for shift in range(3):
+        render_day_matrix(base_d - timedelta(days=shift), sym.lower())
