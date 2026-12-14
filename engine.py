@@ -60,24 +60,25 @@ def calc_prob(sp, st, iv, hrs, ot=False, below=False):
         win = (sp < st) if below else (sp >= st)
         return (1.0, 0.0) if win else (0.0, 1.0)
     sig_t = iv * math.sqrt(T)
+    disc = math.exp(-0.045 * T) if hrs > 1440 else 1.0
     if ot:
         if (st > sp and sp >= st) or (st < sp and sp <= st): return 1.0, 0.0
         d = (abs(math.log(st / sp)) + 0.58 * iv * math.sqrt(1.0 / 525600.0)) / sig_t
         ph = min(max(2.0 * (0.5 * (1.0 - math.erf(d / math.sqrt(2.0)))), 0.005), 0.995)
-        return ph, 1.0 - ph
+        return ph * disc, (1.0 - ph) * disc
     drift = 0.0 if hrs <= 240 else 0.5 * (iv ** 2) * T
     p_above = 0.5 * (1.0 + math.erf(((math.log(sp / st) - drift) / sig_t) / math.sqrt(2.0)))
     p = (1.0 - p_above) if below else p_above
-    return p, 1.0 - p
+    return p * disc, (1.0 - p) * disc
 
-def calc_kelly(p, ask, alt):
+def calc_kelly(p, ask, alt, bank=BANKROLL):
     if ask <= 0.01 or ask >= 0.99 or p <= ask: return 0, 0.0
     b = (1.0 - ask) / ask
-    st = min(BANKROLL * ((b*p - (1.0-p))/b) * KELLY * (0.75 if alt else 1.0), BANKROLL*0.10)
+    st = min(bank * ((b*p - (1.0-p))/b) * KELLY * (0.75 if alt else 1.0), bank*0.10)
     sh = int(st // ask)
     return sh, round(sh * ask, 2)
 
-def scan_lt(spots, iv_b, iv_e, mode):
+def scan_lt(spots, iv_b, iv_e, mode, bank=BANKROLL):
     now = datetime.now(timezone.utc)
     rows, top, seen_ev, seen_row = [], [], set(), set()
     d_min, d_max = (0.3, 10.5) if mode == "wk" else ((10.5, 45.0) if mode == "mo" else (45.0, 9999.0))
@@ -130,9 +131,9 @@ def scan_lt(spots, iv_b, iv_e, mode):
                 seen_row.add(rkey)
                 ed, ev = p - a, (p/a) - 1.0
                 if ed < -0.15: continue
-                sh, usd = calc_kelly(p, a, sym not in ("BTC", "ETH"))
+                sh, usd = calc_kelly(p, a, sym not in ("BTC", "ETH"), bank)
                 bg = "background:#ecfdf5" if (ed >= MIN_EDGE and sh >= 1) else ""
                 oc = f'<b style="color:#059669">BUY ${usd:.2f}</b> ({sh} акц., макс ${p-0.03:.2f})' if bg else "Спостерігати"
-                if bg: top.append((ev, f"{lbl} (${strike:,.0f}) — <b>{side}</b> по ${a:.2f} (EV {ev*100:+.1f}%)"))
+                if bg: top.append((ev, f"{lbl} (${strike:,.0f}) — **{side}** по ${a:.2f} (EV {ev*100:+.1f}%)"))
                 rows.append((ed, f'<tr style="{bg}"><td><a href="{WEB}/{ev_slug}" target="_blank">{lbl}</a></td><td><b>${strike:,.2f}</b> ({(strike-sp)/sp*100:+.1f}%)</td><td><b>{side}</b></td><td>${a:.3f}</td><td>{p*100:.1f}%</td><td style="color:{"#059669" if bg else "#6b7280"}"><b>Edge {ed*100:+.1f}%</b> / EV {ev*100:+.1f}%</td><td>{oc}</td></tr>'))
     return [x[1] for x in sorted(rows, reverse=True, key=lambda x: x[0])[:35]], top
