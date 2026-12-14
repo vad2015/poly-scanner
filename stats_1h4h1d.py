@@ -1,30 +1,39 @@
-import requests
+import json, requests
 import streamlit as st
 from datetime import datetime, timezone, timedelta
 from engine import *
 
-def get_1h_candles(pair, limit=140):
+def get_poly_resolved(slug_prefix, limit=120):
+    res = {}
     try:
-        kl = requests.get(f"{BINANCE}/klines?symbol={pair}&interval=1h&limit={limit}", timeout=6).json()
-        return {int(c[0]): (float(c[1]), float(c[4])) for c in kl[:-1] if isinstance(kl, list)}
-    except Exception: return {}
+        r = requests.get(f"{POLY}/events?closed=true&limit={limit}&order=endDate&ascending=false", timeout=8).json()
+        for ev in (r if isinstance(r, list) else []):
+            sl = ev.get("slug", "")
+            if not sl.startswith(slug_prefix): continue
+            parts = sl.split("-")
+            if not parts[-1].isdigit(): continue
+            ts_val = int(parts[-1])
+            mkts = ev.get("markets", [])
+            if not mkts: continue
+            op = json.loads(mkts[0].get("outcomePrices", "[]"))
+            if len(op) >= 2:
+                if float(op[0]) >= 0.95: res[ts_val] = "UP"
+                elif float(op[1]) >= 0.95: res[ts_val] = "DOWN"
+    except Exception: pass
+    return res
 
-def render_day_matrix(day_dt, c1h):
+def render_day_matrix(day_dt, m1d, m4h, m1h):
     st_utc = datetime(day_dt.year, day_dt.month, day_dt.day, 17, 0, tzinfo=timezone.utc)
-    ts_list = [int((st_utc + timedelta(hours=i)).timestamp() * 1000) for i in range(24)]
+    st_ts = int(st_utc.timestamp())
 
-    r1 = [("UP" if c1h[t][1] >= c1h[t][0] else "DOWN") if t in c1h else None for t in ts_list]
-    u1h, d1h = r1.count("UP"), r1.count("DOWN")
+    d_res = m1d.get(st_ts)
+    u1d, d1d = (1 if d_res == "UP" else 0), (1 if d_res == "DOWN" else 0)
 
-    r4 = []
-    for b in range(6):
-        chunk = [c1h[t] for t in ts_list[b*4:(b+1)*4] if t in c1h]
-        r4.append(("UP" if chunk[-1][1] >= chunk[0][0] else "DOWN") if len(chunk) == 4 else None)
+    r4 = [m4h.get(st_ts + 14400 * i) for i in range(6)]
     u4h, d4h = r4.count("UP"), r4.count("DOWN")
 
-    d_chunk = [c1h[t] for t in ts_list if t in c1h]
-    d_res = ("UP" if d_chunk[-1][1] >= d_chunk[0][0] else "DOWN") if len(d_chunk) == 24 else None
-    u1d, d1d = (1 if d_res == "UP" else 0), (1 if d_res == "DOWN" else 0)
+    r1 = [m1h.get(st_ts + 3600 * i) for i in range(24)]
+    u1h, d1h = r1.count("UP"), r1.count("DOWN")
 
     hrs_lbl = ["1","2","3","4","5","6","7","8","9","10","11","12"] * 2
     th_h = "".join([f"<th style='padding:3px;border:1px solid #d1d5db'>{h}</th>" for h in hrs_lbl])
@@ -37,7 +46,7 @@ def render_day_matrix(day_dt, c1h):
 
     st.markdown(f"""
     <table style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:14px">
-      <tr style="background:#e5e7eb"><th style="width:70px;border:1px solid #d1d5db">Daily</th><th colspan="24" style="border:1px solid #d1d5db">{day_dt.strftime('%d.%m.%Y')} (цикл 19:00–19:00 Київ)</th><th style="width:45px;background:#86efac;border:1px solid #d1d5db">UP</th><th style="width:45px;background:#fca5a5;border:1px solid #d1d5db">DN</th></tr>
+      <tr style="background:#e5e7eb"><th style="width:70px;border:1px solid #d1d5db">Daily</th><th colspan="24" style="border:1px solid #d1d5db">{day_dt.strftime('%d.%m.%Y')} (офіційно Polymarket, 19:00–19:00 Київ)</th><th style="width:45px;background:#86efac;border:1px solid #d1d5db">UP</th><th style="width:45px;background:#fca5a5;border:1px solid #d1d5db">DN</th></tr>
       <tr><td style="background:#bbf7d0;text-align:center;border:1px solid #d1d5db"><b>UP</b></td><td colspan="24" style="background:#bbf7d0;text-align:center;border:1px solid #d1d5db"><b>{'1' if u1d else ''}</b></td><td style="background:#bbf7d0;text-align:center;border:1px solid #d1d5db"><b>{u1d}</b></td><td style="border:1px solid #d1d5db"></td></tr>
       <tr><td style="background:#fecaca;text-align:center;border:1px solid #d1d5db"><b>DOWN</b></td><td colspan="24" style="background:#fecaca;text-align:center;border:1px solid #d1d5db"><b>{'1' if d1d else ''}</b></td><td style="border:1px solid #d1d5db"></td><td style="background:#fecaca;text-align:center;border:1px solid #d1d5db"><b>{d1d}</b></td></tr>
       <tr style="background:#e5e7eb"><th style="border:1px solid #d1d5db">4 Hours</th>{th_4}<th style="border:1px solid #d1d5db">UP</th><th style="border:1px solid #d1d5db">DN</th></tr>
@@ -50,10 +59,13 @@ def render_day_matrix(day_dt, c1h):
     </table>""", unsafe_allow_html=True)
 
 def render_stats_tab():
-    st.markdown("#### 📈 Матриця статистики Polymarket: Daily / 4 Hours / 1 Hour (цикл 19:00–19:00 Київ)")
+    st.markdown("#### 📈 Офіційна статистика Polymarket: Daily / 4 Hours / 1 Hour (цикл 19:00–19:00 Київ)")
     sym = st.selectbox("Оберіть монету", ["BTC", "ETH", "SOL", "XRP"], key="st_coin")
-    c1h = get_1h_candles(f"{sym}USDT", 140)
+    slug = sym.lower()
+    m1d = get_poly_resolved(f"{slug}-updown-1d-", 30)
+    m4h = get_poly_resolved(f"{slug}-updown-4h-", 80)
+    m1h = get_poly_resolved(f"{slug}-updown-1h-", 180)
     now_utc = datetime.now(timezone.utc)
     base_d = now_utc.date() if now_utc.hour >= 17 else (now_utc - timedelta(days=1)).date()
     for shift in range(4):
-        render_day_matrix(base_d - timedelta(days=shift), c1h)
+        render_day_matrix(base_d - timedelta(days=shift), m1d, m4h, m1h)
