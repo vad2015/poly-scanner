@@ -23,8 +23,12 @@ def get_boards_1d():
         try:
             r = requests.get(bybit_u, params={"category": "option", "baseCoin": sym}, headers=hdrs, timeout=4).json()
             if r.get("retCode") == 0:
-                lst = [( (datetime.strptime(it["symbol"].split("-")[1], "%d%b%y").replace(tzinfo=timezone.utc) + timedelta(hours=8) - now).total_seconds()/3600.0, it["symbol"].split("-")[3], float(it["symbol"].split("-")[2]), float(it["ask1Price"]), it["symbol"].split("-")[1], "Bybit") for it in r["result"]["list"] if len(it["symbol"].split("-"))==4 and float(it.get("ask1Price") or 0)>0]
-                lst = [x for x in lst if 1.0 <= x[0] <= 168.0]
+                lst = []
+                for it in r["result"]["list"]:
+                    pts, ask = it["symbol"].split("-"), float(it.get("ask1Price") or 0)
+                    if len(pts) == 4 and ask > 0:
+                        dl = (datetime.strptime(pts[1], "%d%b%y").replace(tzinfo=timezone.utc) + timedelta(hours=8) - now).total_seconds() / 3600.0
+                        if 1.0 <= dl <= 168.0: lst.append((dl, pts[3], float(pts[2]), ask, pts[1], "Bybit"))
                 if lst:
                     mdl = min(x[0] for x in lst)
                     boards[sym] = [x for x in lst if abs(x[0] - mdl) < 2.0]
@@ -58,9 +62,6 @@ def get_out_tgs():
             r = requests.post(hl_u, json={"type": "candleSnapshot", "req": {"coin": sym, "interval": "1h", "startTime": st_ms, "endTime": st_ms + 3600000}}, timeout=5).json()
             if isinstance(r, list) and r and "o" in r[0]:
                 out[sym] = (float(r[0]["o"]), OUT_BASE + sl)
-        except Exception: pass
-    return out
-
         except Exception: pass
     return out
 
