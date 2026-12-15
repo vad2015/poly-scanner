@@ -1,33 +1,27 @@
-import requests
-import streamlit as st
-from datetime import datetime, timezone, timedelta
-from engine import *
-
-BYBIT_OPT = P + "api" + D + "bybit" + D + "com" + S + "v5" + S + "market" + S + "tickers"
-
 def fetch_1d_option_board(coin):
     now = datetime.now(timezone.utc)
     board = []
+    hdrs = {"User-Agent": "Mozilla/5.0"}
     try:
-        r = requests.get(BYBIT_OPT, params={"category": "option", "baseCoin": coin}, timeout=4).json()
+        r = requests.get(BYBIT_OPT, params={"category": "option", "baseCoin": coin}, headers=hdrs, timeout=4).json()
         if r.get("retCode") == 0:
             for it in r["result"]["list"]:
                 pts = it["symbol"].split("-")
                 ask = float(it.get("ask1Price") or 0)
                 if len(pts) == 4 and ask > 0:
                     dl = (datetime.strptime(pts[1], "%d%b%y").replace(tzinfo=timezone.utc) + timedelta(hours=8) - now).total_seconds() / 3600.0
-                    if 1.0 <= dl <= 48.0:
+                    if 1.0 <= dl <= 120.0:
                         board.append((dl, pts[3], float(pts[2]), ask, pts[1], "Bybit"))
     except Exception: pass
     if not board and coin in ("BTC", "ETH"):
         try:
-            r = requests.get(f"{DERIBIT}/get_book_summary_by_currency", params={"currency": coin, "kind": "option"}, timeout=6).json()
+            r = requests.get(f"{DERIBIT}/get_book_summary_by_currency", params={"currency": coin, "kind": "option"}, headers=hdrs, timeout=8).json()
             for it in r.get("result", []):
                 pts = it.get("instrument_name", "").split("-")
                 ap, up = float(it.get("ask_price") or 0), float(it.get("underlying_price") or 0)
                 if len(pts) == 4 and ap > 0 and up > 0:
                     dl = (datetime.strptime(pts[1], "%d%b%y").replace(tzinfo=timezone.utc) + timedelta(hours=8) - now).total_seconds() / 3600.0
-                    if 1.0 <= dl <= 48.0:
+                    if 1.0 <= dl <= 120.0:
                         board.append((dl, pts[3], float(pts[2]), round(ap * up, 2), pts[1], "Deribit"))
         except Exception: pass
     if not board: return [], "", ""
