@@ -31,24 +31,12 @@ def render_1d_hedge_tab(spots, ts):
     spread_c = ((p_ask + p_opp) - 1.0) * 100
     corr = (strike - target) if is_up else (target - strike)
     opt_nm = "Put" if is_up else "Call"
-
-    if corr > 0:
-        idx = p_ask + (opt_ask / corr)
-        st.info(f"📐 **Коридор перекриття:** `{USD}{corr:,.2f}` (без мертвої зони) | **Індекс вигідності:** **`{idx:.4f}`** {'✅ (Чиста вилка < 0.995!)' if idx < 0.995 else '⚠️ (> 0.995 — використовуємо тактичний хедж до 09:45)'}")
-    else:
-        dead_z = abs(corr)
-        idx_eff = p_ask + (opt_ask / max(sp_now * 0.015, 1.0))
-        st.warning(f"⚠️ **Мертва зона між PtB та страйком:** `{USD}{dead_z:,.2f}` (страйк {opt_nm} стоїть далі за PtB). Формальний індекс без перекриття не сходиться — заходимо лише тактично із закриттям о **09:45 Київ**.")
-
-    if spread_c > 2.0:
-        st.warning(f"Спред стакана Polymarket **{spread_c:.1f}¢ (> 2¢)** — виставляйте тільки лімітний ордер!")
-
     step = {"BTC": 0.01, "ETH": 0.1, "SOL": 1.0}[coin]
     shock_p = round(target * (0.975 if is_up else 1.025), 2)
     intr_shock = max(strike - shock_p, 0.0) if is_up else max(shock_p - strike, 0.0)
 
-    rows_md = []
-    for title, pct in [("А) Тактичний (~15% в опціон)", 0.15), ("Б) Посилений (~30% в опціон)", 0.30), ("В) Повний щит (~45% в опціон)", 0.45)]:
+    rows_md, res_list = [], []
+    for title, pct in [("А) Тактичний (~15% в опціон)", 0.15), ("Б) Посилений захист (~30% в опціон)", 0.30)]:
         raw_lots = (budget * pct) / opt_ask
         lots = max(step, round(round(raw_lots / step) * step, 2))
         opt_usd = round(lots * opt_ask, 2)
@@ -57,6 +45,32 @@ def render_1d_hedge_tab(spots, ts):
         shares = bet_usd / p_ask
         pnl_win = round(shares - budget, 2)
         pnl_shock = round((lots * intr_shock) - budget, 2)
+        res_list.append((lots, opt_usd, fee, bet_usd, shares, pnl_win, pnl_shock))
         rows_md.append(f"| **{title}** | **{lots} {opt_nm}** ({USD}{opt_usd:.2f} + ком. {USD}{fee:.2f}) | **{USD}{bet_usd:.2f}** ({shares:.1f} акц.) | **{pnl_win:+.2f}{USD}** | **{pnl_shock:+.2f}{USD}** *(при {USD}{shock_p:,.0f})* |")
 
     st.markdown(f"| Профіль захисту | Нога Bybit (10:00 Київ) | Нога Polymarket ({p_ask*100:.0f}¢) | Прогноз збувся | Різкий розворот 2.5% |\n|---|---|---|---|---|\n" + "\n".join(rows_md))
+
+    dist_pct = (sp_now - target) / target * 100
+    dir_txt, shock_nm = ("Up", "дамп") if is_up else ("Down", "памп")
+    zone_txt = "входить в оптимальну зону 50¢–72¢" if 0.50 <= p_ask <= 0.72 else ("задорога (> 80¢, вузький коридор)" if p_ask > 0.80 else "поза зоною 50¢–72¢")
+    if corr > 0:
+        idx = p_ask + (opt_ask / corr)
+        corr_txt = f"Страйк **{opt_nm} {USD}{strike:,.2f}** (Ask = {USD}{opt_ask:.2f}) перекриває цільовий рівень {USD}{target:,.2f} із запасом у **{USD}{corr:.2f}** (Індекс = **{idx:.4f}**)."
+    else:
+        corr_txt = f"Страйк **{opt_nm} {USD}{strike:,.2f}** (Ask = {USD}{opt_ask:.2f}) стоїть далі за цільовий рівень {USD}{target:,.2f} (мертва зона **{USD}{abs(corr):.2f}**)."
+
+    a, b = res_list[0], res_list[1]
+    report_md = f"""---
+### 📋 Автоматичний розбір та висновок аналітика
+
+**1. Вхідні дані та перевірка фільтрів**
+* **Ринок Polymarket:** *{coin} Up or Down Daily* (`Price to Beat`: **{USD}{target:,.2f}**, закриття о **19:00 за Києвом**).
+* **Поточна ціна та спот:** спот **{USD}{sp_now:,.2f}** (`{dist_pct:+.2f}%` від рівня старту), ставка **`{dir_txt}` = {p_ask*100:.0f}¢ ({USD}{p_ask:.3f})** — {zone_txt}, спред стакана `{spread_c:.1f}¢`.
+* **Критичне попередження щодо часу (10:00 Київ vs 19:00 Київ):** експірація 1D-опціону на Bybit відбувається о **10:00 за Києвом** (за 9 годин до розрахунку Polymarket о 19:00). **Обов’язково закрийте обидві ноги одночасно о 09:45 за Києвом** або візьміть опціон на наступний день для захисту до вечора.
+
+**2. Розрахунок пропорцій під бюджет {USD}{budget:.0f} (крок {step} {coin}, комісія Bybit)**
+* {corr_txt}
+* **Варіант А (Тактичний):** **{a[0]} лоти {opt_nm} {USD}{strike:,.2f}** (`{USD}{a[1]:.2f}` + ком. `{USD}{a[2]:.2f}`) + **{USD}{a[3]:.2f}** (`{a[4]:.1f}` акцій `{dir_txt}`) -> при успіху **{a[5]:+.2f}{USD}** (`{a[5]/budget*100:+.1f}%`), при розвороті на 2.5% (`{USD}{shock_p:,.0f}`) **{a[6]:+.2f}{USD}**.
+* **Варіант Б (Посилений):** **{b[0]} лоти {opt_nm} {USD}{strike:,.2f}** (`{USD}{b[1]:.2f}` + ком. `{USD}{b[2]:.2f}`) + **{USD}{b[3]:.2f}** (`{b[4]:.1f}` акцій `{dir_txt}`) -> при успіху **{b[5]:+.2f}{USD}** (`{b[5]/budget*100:+.1f}%`), при розвороті на 2.5% **{b[6]:+.2f}{USD}**.
+* *(Висновок: оптимальним є **Профіль А**, який залишає **{a[5]:+.2f}{USD}** прибутку за трендом і обрізає основний збиток при різкому розвороті ринку).*"""
+    st.markdown(report_md)
