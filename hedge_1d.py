@@ -77,44 +77,44 @@ def scan_1d_all(spots, ts, budget):
         oa = round(la * o_ask, 2)
         fa = min(round(sp * 0.0003 * la, 2), round(oa * 0.125, 2))
         ba = round(max(budget - oa - fa, 0.0), 2)
-        sa, wa = ba / p_ask, round((ba / p_ask) - budget, 2)
+        wa = round((ba / p_ask) - budget, 2)
+
+        lb = max(stp, round(round((budget * 0.30) / o_ask / stp) * stp, 2))
+        ob = round(lb * o_ask, 2)
+        fb = min(round(sp * 0.0003 * lb, 2), round(ob * 0.125, 2))
+        bb = round(max(budget - ob - fb, 0.0), 2)
+        wb = round((bb / p_ask) - budget, 2)
+
         sh_p = round(ptb * (0.975 if is_up else 1.025), 4)
-        sa_pnl = round((la * (max(k - sh_p, 0.0) if is_up else max(sh_p - k, 0.0))) - budget, 2)
-        sc = (wa / budget * 100) + (sa_pnl / budget * 40) + (15.0 if 0.50 <= p_ask <= 0.72 else (-25.0 if p_ask > 0.82 else 0.0)) + (5.0 if src != "Модель" else 0.0)
-        res.append({"sc": sc, "sym": sym, "slug": slug, "sp": sp, "ptb": ptb, "au": au, "ad": ad, "up": is_up, "dir": d_txt, "pa": p_ask, "onm": o_nm, "k": k, "oa_p": o_ask, "exp": exp_c, "src": src, "la": la, "oa": oa, "fa": fa, "ba": ba, "sa": sa, "wa": wa, "sap": sa_pnl, "shp": sh_p, "stp": stp})
+        intr = max(k - sh_p, 0.0) if is_up else max(sh_p - k, 0.0)
+        sap, sbp = round((la * intr) - budget, 2), round((lb * intr) - budget, 2)
+        sc = (wa / budget * 100) + (sap / budget * 40) + (15.0 if 0.50 <= p_ask <= 0.72 else (-25.0 if p_ask > 0.82 else 0.0)) + (5.0 if src != "Модель" else 0.0)
+        res.append({"sc": sc, "sym": sym, "slug": slug, "sp": sp, "ptb": ptb, "au": au, "ad": ad, "dir": d_txt, "pa": p_ask, "onm": o_nm, "k": k, "oa_p": o_ask, "exp": exp_c, "src": src, "la": la, "oa": oa, "ba": ba, "sa": ba/p_ask, "wa": wa, "sap": sap, "lb": lb, "ob": ob, "bb": bb, "sb": bb/p_ask, "wb": wb, "sbp": sbp, "shp": sh_p})
     return sorted(res, key=lambda x: x["sc"], reverse=True)
 
 def render_1d_hedge_tab(spots, ts):
-    st.markdown("#### ⏱ Рейтинг 1D-хеджів по всіх 7 монетах (Polymarket 19:00 + Опціони 10:00 Київ)")
+    st.markdown("#### ⏱ Топ 1D-хеджів: усі 7 монет від найвигіднішої до менш вигідної")
     nk = datetime.now(timezone.utc) + timedelta(hours=2)
     t945 = nk.replace(hour=9, minute=45, second=0, microsecond=0)
     if nk >= t945: t945 += timedelta(days=1)
     rs = int((t945 - nk).total_seconds())
     c1, c2 = st.columns([3.2, 1.0])
-    c1.error(f"⏰ **ОБОВ'ЯЗКОВИЙ ВИХІД ДО 09:45 КИЇВ** (залишилось **{rs//3600}г {(rs%3600)//60}хв**). О 10:00 опціон експірується — закривайте обидві ноги о 09:45!")
+    c1.error(f"⏰ **ОБОВ'ЯЗКОВИЙ ВИХІД ДО 09:45 КИЇВ** (залишилось **{rs//3600}г {(rs%3600)//60}хв**). О 10:00 опціон експірується — закривайте обидві ноги синхронно о 09:45!")
     budget = c2.number_input("Бюджет угоди ($)", min_value=10.0, value=100.0, step=10.0, key="h1_bud")
 
     items = scan_1d_all(spots, ts, budget)
     if not items:
-        st.warning("Не вдалося отримати дані 1D — натисніть «🔄 Оновити».")
+        st.warning("Не вдалося завантажити ціни 1D-пулів — натисніть «🔄 Оновити».")
         return
 
-    rows = []
+    medals = {1: "🥇 #1", 2: "🥈 #2", 3: "🥉 #3"}
     for i, it in enumerate(items, 1):
-        bg = "background:#ecfdf5" if (0.50 <= it["pa"] <= 0.75 and it["wa"] > 0) else ""
-        ud = f"<span style='color:#059669'>UP {it['au']*100:.0f}¢</span> / <span style='color:#dc2626'>DN {it['ad']*100:.0f}¢</span>"
-        opt = f"{it['la']} {it['onm']} {USD}{it['k']:g} ({USD}{it['oa_p']:g} <i>{it['src']}</i>)"
-        clr = "#059669" if it["wa"] > 0 else "#dc2626"
-        rows.append(f"<tr style='{bg}'><td><b>{i}. <a href='{WEB}/{it['slug']}-updown-1d-{ts}' target='_blank'>{it['sym']}</a></b></td><td>{USD}{it['sp']:g} ({(it['sp']-it['ptb'])/it['ptb']*100:+.2f}%)</td><td><b>{ud}</b></td><td><b>{it['dir']}</b> ({it['pa']*100:.0f}¢)</td><td>{opt}</td><td><b style='color:{clr}'>{it['wa']:+.2f}{USD}</b></td><td>{it['sap']:+.2f}{USD}</td></tr>")
-    st.markdown(f"<table style='width:100%;border-collapse:collapse;font-size:13px'><thead><tr style='background:#111827;color:#fff'><th style='padding:7px'># Актив</th><th>Спот vs PtB</th><th>Стакан UP / DOWN</th><th>Ставка Polymarket</th><th>Страховка (~15%)</th><th>Прогноз +</th><th>Розворот 2.5%</th></tr></thead><tbody>{''.join(rows)}</tbody></table>", unsafe_allow_html=True)
-
-    ix = st.selectbox("Детальний розбір (Профіль А / Б):", range(len(items)), index=0, format_func=lambda j: f"#{j+1} {items[j]['sym']} — {items[j]['dir']} ({items[j]['pa']*100:.0f}¢) + {items[j]['onm']} {USD}{items[j]['k']:g}")
-    it = items[ix]
-    lb = max(it["stp"], round(round((budget * 0.30) / it["oa_p"] / it["stp"]) * it["stp"], 2))
-    ob = round(lb * it["oa_p"], 2)
-    fb = min(round(it["sp"] * 0.0003 * lb, 2), round(ob * 0.125, 2))
-    bb = round(max(budget - ob - fb, 0.0), 2)
-    wb = round((bb / it["pa"]) - budget, 2)
-    sbp = round((lb * (max(it["k"] - it["shp"], 0.0) if it["up"] else max(it["shp"] - it["k"], 0.0))) - budget, 2)
-    st.success(f"Профіль А (~15%): {it['la']} {it['onm']} {USD}{it['k']:g} ({USD}{it['oa']:.2f}) + {USD}{it['ba']:.2f} ({it['sa']:.1f} акц. {it['dir']}) | Успіх: {it['wa']:+.2f}{USD} | Розворот: {it['sap']:+.2f}{USD}")
-    st.info(f"Профіль Б (~30%): {lb} {it['onm']} {USD}{it['k']:g} ({USD}{ob:.2f}) + {USD}{bb:.2f} ({bb/it['pa']:.1f} акц. {it['dir']}) | Успіх: {wb:+.2f}{USD} | Розворот: {sbp:+.2f}{USD}")
+        is_good = (0.50 <= it["pa"] <= 0.74 and it["wa"] > 0)
+        brd = "#10b981" if is_good else "#d1d5db"
+        bg = "#f0fdf4" if is_good else "#ffffff"
+        dist = (it["sp"] - it["ptb"]) / it["ptb"] * 100
+        z_badge = "✅ Оптимальна зона (50¢–72¢)" if 0.50 <= it["pa"] <= 0.72 else ("⚠️ Задорогий вхід (>80¢)" if it["pa"] > 0.80 else "ℹ️ Поза зоною 50¢–72¢")
+        u_box = f"<span style='background:#dcfce7;color:#166534;padding:3px 8px;border-radius:6px;border:{'2px solid #16a34a' if it['dir']=='UP' else '1px solid #bbf7d0'}'><b>UP {it['au']*100:.0f}¢</b></span>"
+        d_box = f"<span style='background:#fee2e2;color:#991b1b;padding:3px 8px;border-radius:6px;border:{'2px solid #dc2626' if it['dir']=='DOWN' else '1px solid #fecaca'}'><b>DOWN {it['ad']*100:.0f}¢</b></span>"
+        card = f"<div style='border:2px solid {brd};background:{bg};border-radius:10px;padding:12px;margin-bottom:10px'><div style='display:flex;justify-content:space-between;align-items:center;margin-bottom:6px'><span style='font-size:16px'><b>{medals.get(i, f'#{i}')} <a href='{WEB}/{it['slug']}-updown-1d-{ts}' target='_blank'>{it['sym']}</a></b> — Спот <b>{USD}{it['sp']:g}</b> vs PtB <b>{USD}{it['ptb']:g}</b> (<b>{dist:+.2f}%</b>)</span><span>{u_box} &nbsp; {d_box} &nbsp; <small>{z_badge}</small></span></div><div style='font-size:13px;color:#1f2937'><b>🟢 Профіль А (~15%):</b> Купити <b>{it['la']} {it['onm']} {USD}{it['k']:g}</b> ({USD}{it['oa']:.2f}, <i>{it['src']} {it['exp']}</i>) + <b>{USD}{it['ba']:.2f}</b> ({it['sa']:.1f} акц. <b>{it['dir']}</b>) &rarr; Успіх: <b style='color:#059669'>{it['wa']:+.2f}{USD}</b> | Розворот -2.5%: <b>{it['sap']:+.2f}{USD}</b><br><b>🔵 Профіль Б (~30%):</b> Купити <b>{it['lb']} {it['onm']} {USD}{it['k']:g}</b> ({USD}{it['ob']:.2f}) + <b>{USD}{it['bb']:.2f}</b> ({it['sb']:.1f} акц. <b>{it['dir']}</b>) &rarr; Успіх: <b style='color:#059669'>{it['wb']:+.2f}{USD}</b> | Розворот -2.5%: <b>{it['sbp']:+.2f}{USD}</b></div></div>"
+        st.markdown(card, unsafe_allow_html=True)
