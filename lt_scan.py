@@ -9,14 +9,24 @@ def extract_num(text):
 def scan_lt(spots, iv_b, iv_e, mode, bank=BANKROLL):
     now = datetime.now(timezone.utc)
     rows, top, seen_ev, seen_row = [], [], set(), set()
-    d_min, d_max = (0.3, 10.5) if mode == "wk" else ((10.5, 45.0) if mode == "mo" else (45.0, 9999.0))
+    d_min, d_max = (0.3, 10.5) if mode == "wk" else ((10.5, 45.0) if mode == "mo" else (0.5, 9999.0))
     chains = {"BTC": get_deribit_chains("BTC"), "ETH": get_deribit_chains("ETH")} if mode in ("wk", "mo") else {}
     evs = []
-    for tag_s, off in [("crypto-prices", 0), ("crypto", 0), ("crypto", 150)]:
-        try:
-            res = requests.get(f"{POLY}/events?active=true&closed=false&tag_slug={tag_s}&order=volume24hr&ascending=false&limit=150&offset={off}", timeout=8).json()
-            if isinstance(res, list): evs.extend(res)
-        except Exception: pass
+    if mode == "yr":
+        for yr_target in (now.year + 1, now.year + 2):
+            for _, _, _, _, _, _, full_nm in COINS:
+                sl = f"what-price-will-{full_nm}-hit-before-{yr_target}"
+                try:
+                    res = requests.get(f"{POLY}/events?slug={sl}", timeout=6).json()
+                    if isinstance(res, list): evs.extend(res)
+                except Exception: pass
+    else:
+        for tag_s, off in [("crypto-prices", 0), ("crypto", 0), ("crypto", 150)]:
+            try:
+                res = requests.get(f"{POLY}/events?active=true&closed=false&tag_slug={tag_s}&order=volume24hr&ascending=false&limit=150&offset={off}", timeout=8).json()
+                if isinstance(res, list): evs.extend(res)
+            except Exception: pass
+
     for ev_obj in evs:
         eid = ev_obj.get("id")
         if eid in seen_ev: continue
@@ -37,6 +47,7 @@ def scan_lt(spots, iv_b, iv_e, mode, bank=BANKROLL):
         if not (d_min <= days <= d_max): continue
         yr = f" {edt.year}" if mode == "yr" else ""
         for m in ev_obj.get("markets", []):
+            if m.get("closed"): continue
             grp = m.get("groupItemTitle", "")
             if any(ch in grp for ch in ("-", "–", "<", ">")): continue
             raw_q = (grp + " " + m.get("question", "")).strip() or title
