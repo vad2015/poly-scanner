@@ -13,9 +13,9 @@ def bs_opt(sp, k, iv, days, is_call):
 def scan_arb_pairs(spots, iv_b=0.67, iv_e=0.71):
     pairs, now = [], datetime.now(timezone.utc)
     targets, seen, seen_pairs, evs = [], set(), set(), []
-    for tag_s in ("crypto-prices", "crypto"):
+    for tag_s, off in [("crypto-prices", 0), ("crypto", 0), ("crypto", 150)]:
         try:
-            r = requests.get(f"{POLY}/events?active=true&closed=false&tag_slug={tag_s}&order=volume24hr&ascending=false&limit=150", timeout=8).json()
+            r = requests.get(f"{POLY}/events?active=true&closed=false&tag_slug={tag_s}&order=volume24hr&ascending=false&limit=150&offset={off}", timeout=8).json()
             if isinstance(r, list): evs.extend(r)
         except Exception: pass
     for yr_t in (now.year + 1, now.year + 2):
@@ -81,29 +81,29 @@ def scan_arb_pairs(spots, iv_b=0.67, iv_e=0.71):
 
         for _, sp, iv, days, tv, p_no, p_yes, is_up, is_ot, dt_s, ev_slug, hz in c_tgs:
             cur_opts = list(opts)
-            if not cur_opts and sym not in ("BTC", "ETH"):
-                step = 1000 if sp > 10000 else (50 if sp > 500 else (5 if sp > 20 else (0.5 if sp > 2 else 0.05)))
-                for mult in range(-6, 7):
+            if not cur_opts:
+                step = 1000 if sp > 10000 else (50 if sp > 500 else (5 if sp > 20 else (0.5 if sp > 2 else (0.05 if sp > 0.2 else 0.005))))
+                for mult in range(-7, 8):
                     ks = round(round(sp / step) * step + mult * step, 4)
                     if ks > 0:
                         cur_opts.append(("C", ks, bs_opt(sp, ks, iv, days, True) * 1.05, f"{days:.0f}д", "Модель", days))
                         cur_opts.append(("P", ks, bs_opt(sp, ks, iv, days, False) * 1.05, f"{days:.0f}д", "Модель", days))
             need_no = "C" if is_up else "P"
             for ot_c, kv, ask_u, ex_s, src, dl in sorted(cur_opts, key=lambda x: x[5]):
-                if dl < (days - 0.5) or ask_u < 0.03: continue
+                if dl < (days - 0.5) or ask_u < 0.01: continue
                 if 0.50 <= p_no <= 0.97 and ot_c == need_no and ((is_up and kv < tv) or (not is_up and kv > tv)):
                     pk = (sym, round(tv, 2), dt_s, "No", round(kv, 2))
                     if pk in seen_pairs: continue
                     seen_pairs.add(pk)
                     idx = p_no + (ask_u / abs(tv - kv))
-                    if 0.90 <= idx <= 1.05:
+                    if 0.90 <= idx <= 1.15:
                         arr, onm = ("↑" if is_up else "↓"), ("Call" if is_up else "Put")
-                        pairs.append((idx, sym, arr, tv, f"[{hz}] No {p_no*100:.0f}¢ ({dt_s})", f"{onm} {USD}{kv:,.2f} ({ex_s})", ask_u, src, f"[{hz}] {sym} {arr} {USD}{tv:,.2f}: No {p_no*100:.0f}¢ + {onm} {USD}{kv:,.2f} ({USD}{ask_u:,.2f} {src}) -> {idx:.3f}", f"{WEB}/{ev_slug}"))
+                        pairs.append((idx, sym, arr, tv, f"[{hz}] No {p_no*100:.0f}¢ ({dt_s})", f"{onm} {USD}{kv:,.4g} ({ex_s})", ask_u, src, f"[{hz}] {sym} {arr} {USD}{tv:,.4g}: No {p_no*100:.0f}¢ + {onm} {USD}{kv:,.4g} ({USD}{ask_u:,.2f} {src}) -> {idx:.3f}", f"{WEB}/{ev_slug}"))
                 if (not is_ot) and is_up and 0.50 <= p_yes <= 0.97 and ot_c == "P" and kv > tv:
                     pk = (sym, round(tv, 2), dt_s, "Yes", round(kv, 2))
                     if pk in seen_pairs: continue
                     seen_pairs.add(pk)
                     idx = p_yes + (ask_u / abs(kv - tv))
-                    if 0.90 <= idx <= 1.05:
-                        pairs.append((idx, sym, "↑", tv, f"[{hz}] Yes {p_yes*100:.0f}¢ ({dt_s})", f"Put {USD}{kv:,.2f} ({ex_s})", ask_u, src, f"[{hz}] {sym} ↑ {USD}{tv:,.2f}: Yes {p_yes*100:.0f}¢ + Put {USD}{kv:,.2f} ({USD}{ask_u:,.2f} {src}) -> {idx:.3f}", f"{WEB}/{ev_slug}"))
+                    if 0.90 <= idx <= 1.15:
+                        pairs.append((idx, sym, "↑", tv, f"[{hz}] Yes {p_yes*100:.0f}¢ ({dt_s})", f"Put {USD}{kv:,.4g} ({ex_s})", ask_u, src, f"[{hz}] {sym} ↑ {USD}{tv:,.4g}: Yes {p_yes*100:.0f}¢ + Put {USD}{kv:,.4g} ({USD}{ask_u:,.2f} {src}) -> {idx:.3f}", f"{WEB}/{ev_slug}"))
     return sorted(pairs, key=lambda x: x[0])
