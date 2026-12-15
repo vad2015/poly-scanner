@@ -14,7 +14,7 @@ def bs_1d(sp, k, iv, hrs, is_call):
     return round((sp * n1 - k * n2) if is_call else (k * (1.0 - n2) - sp * (1.0 - n1)), 4)
 
 @st.cache_data(ttl=60, show_spinner=False)
-def get_live_boards_v5():
+def get_live_boards_v6():
     now = datetime.now(timezone.utc)
     hdrs = {"User-Agent": "Mozilla/5.0"}
     bybit_u = P + "api" + D + "bybit" + D + "com" + S + "v5" + S + "market" + S + "tickers"
@@ -50,7 +50,7 @@ def get_live_boards_v5():
     return boards
 
 @st.cache_data(ttl=90, show_spinner=False)
-def get_outcome_targets_v5():
+def get_outcome_targets_v6():
     out = {}
     hdrs = {"User-Agent": "Mozilla/5.0"}
     for sym, sl in [("BTC", "binary-btc-1d"), ("ETH", "binary-eth-1d"), ("SOL", "binary-sol-1d"), ("HYPE", "binary-hype-1d")]:
@@ -64,7 +64,7 @@ def get_outcome_targets_v5():
 def build_cards(items):
     medals = {1: "🥇 #1", 2: "🥈 #2", 3: "🥉 #3"}
     for i, it in enumerate(items, 1):
-        is_good = (0.50 <= it["pa"] <= 0.74 and it["wa"] > 0)
+        is_good = (0.50 <= it.get("pa", 0) <= 0.74 and it.get("wa", 0) > 0)
         brd, bg = ("#10b981", "#f0fdf4") if is_good else ("#d1d5db", "#ffffff")
         dist = (it["sp"] - it["ptb"]) / it["ptb"] * 100
         z_b = "✅ Оптимальна зона (50¢–72¢)" if 0.50 <= it["pa"] <= 0.72 else ("⚠️ Задорогий вхід (>80¢)" if it["pa"] > 0.80 else "ℹ️ Поза зоною 50¢–72¢")
@@ -126,7 +126,7 @@ def render_1d_hedge_tab(spots, ts):
     c1.error(f"⏰ **Опціони Bybit/Deribit експіруються о 10:00 Київ** (до 09:45 залишилось **{rs//3600}г {(rs%3600)//60}хв**).")
     budget = c2.number_input("Бюджет угоди ($)", min_value=10.0, value=100.0, step=10.0, key="h1_bud")
 
-    boards = get_live_boards_v5()
+    boards = get_live_boards_v6()
     iv_b, iv_e = get_iv("BTC"), get_iv("ETH")
     t08 = now.replace(hour=8, minute=0, second=0, microsecond=0)
     if now >= t08: t08 += timedelta(days=1)
@@ -142,7 +142,7 @@ def render_1d_hedge_tab(spots, ts):
     t06 = now.replace(hour=6, minute=0, second=0, microsecond=0)
     if now >= t06: t06 += timedelta(days=1)
     hrs_out = max((t06 - now).total_seconds() / 3600.0, 0.2)
-    tgs = get_outcome_targets_v5()
+    tgs = get_outcome_targets_v6()
     out_in = []
     for _, sym, _, _, dv, beta, _ in COINS:
         if sym in spots and sym in tgs:
