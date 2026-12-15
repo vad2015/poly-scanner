@@ -47,11 +47,20 @@ def get_boards_1d():
 
 @st.cache_data(ttl=90, show_spinner=False)
 def get_out_tgs():
-    out, hdrs = {}, {"User-Agent": "Mozilla/5.0"}
+    out = {}
+    now = datetime.now(timezone.utc)
+    t06 = now.replace(hour=6, minute=0, second=0, microsecond=0)
+    if now < t06: t06 -= timedelta(days=1)
+    st_ms = int(t06.timestamp() * 1000)
+    hl_u = P + "api" + D + "hyperliquid" + D + "xyz" + S + "info"
     for sym, sl in [("BTC", "binary-btc-1d"), ("ETH", "binary-eth-1d"), ("SOL", "binary-sol-1d"), ("HYPE", "binary-hype-1d")]:
         try:
-            m = re.search(r"Target\s*\$?([\d,]+(?:\.\d+)?)", requests.get(OUT_BASE + sl, headers=hdrs, timeout=5).text)
-            if m: out[sym] = (float(m.group(1).replace(",", "")), OUT_BASE + sl)
+            r = requests.post(hl_u, json={"type": "candleSnapshot", "req": {"coin": sym, "interval": "1h", "startTime": st_ms, "endTime": st_ms + 3600000}}, timeout=5).json()
+            if isinstance(r, list) and r and "o" in r[0]:
+                out[sym] = (float(r[0]["o"]), OUT_BASE + sl)
+        except Exception: pass
+    return out
+
         except Exception: pass
     return out
 
