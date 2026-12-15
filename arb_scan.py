@@ -55,7 +55,7 @@ def scan_arb_pairs(spots, iv_b=0.67, iv_e=0.71):
                     seen.add(t_key)
                     targets.append((sym, sp, iv, days, st_val, round(1.0 - bid, 3), round(ask, 3), is_up, is_ot, f"{edt.day} {MON_UA.get(edt.strftime('%b'), '')}", slug, hz))
 
-        for cid, sym, pair, slug, dv, beta, full_nm in COINS:
+    for cid, sym, pair, slug, dv, beta, full_nm in COINS:
         c_tgs = [t for t in targets if t[0] == sym]
         if not c_tgs: continue
         opts = []
@@ -79,7 +79,7 @@ def scan_arb_pairs(spots, iv_b=0.67, iv_e=0.71):
                         cur_opts.append(("C", ks, bs_opt(sp, ks, iv, days, True) * 1.15, f"{days:.0f}д", "Модель", days))
                         cur_opts.append(("P", ks, bs_opt(sp, ks, iv, days, False) * 1.25, f"{days:.0f}д", "Модель", days))
             need_no = "C" if is_up else "P"
-                        for ot_c, kv, ask_u, ex_s, src, dl in sorted(cur_opts, key=lambda x: x[5]):
+            for ot_c, kv, ask_u, ex_s, src, dl in sorted(cur_opts, key=lambda x: x[5]):
                 if dl < (days - 0.15) or ask_u < 0.02: continue
                 k_fmt = f"{kv:,.0f}" if kv >= 100 else f"{kv:,.4g}"
                 t_fmt = f"{tv:,.0f}" if tv >= 100 else f"{tv:,.4g}"
@@ -98,10 +98,4 @@ def scan_arb_pairs(spots, iv_b=0.67, iv_e=0.71):
                     idx = p_yes + (ask_u / abs(kv - tv))
                     if 0.90 <= idx <= 1.15:
                         pairs.append((idx, sym, "↑", tv, f"[{hz}] Yes {p_yes*100:.0f}¢ ({dt_s})", f"Put {USD}{k_fmt} ({ex_s})", ask_u, src, f"[{hz}] {sym} ↑ {USD}{t_fmt}: Yes {p_yes*100:.0f}¢ + Put {USD}{k_fmt} ({USD}{ask_u:,.2f} {src}) -> {idx:.3f}", f"{WEB}/{ev_slug}"))
-    return sorted(pairs, key=lambda x: x[0])
-                    if pk in seen_pairs: continue
-                    seen_pairs.add(pk)
-                    idx = p_yes + (ask_u / abs(kv - tv))
-                    if 0.90 <= idx <= 1.15:
-                        pairs.append((idx, sym, "↑", tv, f"[{hz}] Yes {p_yes*100:.0f}¢ ({dt_s})", f"Put {USD}{kv:,.4g} ({ex_s})", ask_u, src, f"[{hz}] {sym} ↑ {USD}{tv:,.4g}: Yes {p_yes*100:.0f}¢ + Put {USD}{kv:,.4g} ({USD}{ask_u:,.2f} {src}) -> {idx:.3f}", f"{WEB}/{ev_slug}"))
     return sorted(pairs, key=lambda x: x[0])
