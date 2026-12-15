@@ -1,38 +1,77 @@
+import requests
 import streamlit as st
 from datetime import datetime, timezone, timedelta
 from engine import *
 
+BYBIT_OPT = P + "api" + D + "bybit" + D + "com" + S + "v5" + S + "market" + S + "tickers"
+
+def fetch_1d_option_board(coin):
+    now = datetime.now(timezone.utc)
+    board = []
+    try:
+        r = requests.get(BYBIT_OPT, params={"category": "option", "baseCoin": coin}, timeout=4).json()
+        if r.get("retCode") == 0:
+            for it in r["result"]["list"]:
+                pts = it["symbol"].split("-")
+                ask = float(it.get("ask1Price") or 0)
+                if len(pts) == 4 and ask > 0:
+                    dl = (datetime.strptime(pts[1], "%d%b%y").replace(tzinfo=timezone.utc) + timedelta(hours=8) - now).total_seconds() / 3600.0
+                    if 1.0 <= dl <= 48.0:
+                        board.append((dl, pts[3], float(pts[2]), ask, pts[1], "Bybit"))
+    except Exception: pass
+    if not board and coin in ("BTC", "ETH"):
+        try:
+            r = requests.get(f"{DERIBIT}/get_book_summary_by_currency", params={"currency": coin, "kind": "option"}, timeout=6).json()
+            for it in r.get("result", []):
+                pts = it.get("instrument_name", "").split("-")
+                ap, up = float(it.get("ask_price") or 0), float(it.get("underlying_price") or 0)
+                if len(pts) == 4 and ap > 0 and up > 0:
+                    dl = (datetime.strptime(pts[1], "%d%b%y").replace(tzinfo=timezone.utc) + timedelta(hours=8) - now).total_seconds() / 3600.0
+                    if 1.0 <= dl <= 48.0:
+                        board.append((dl, pts[3], float(pts[2]), round(ap * up, 2), pts[1], "Deribit"))
+        except Exception: pass
+    if not board: return [], "", ""
+    min_dl = min(x[0] for x in board)
+    near = [x for x in board if abs(x[0] - min_dl) < 2.0]
+    return near, near[0][4], near[0][5]
+
 def render_1d_hedge_tab(spots, ts):
-    st.markdown("#### ⏱ 1D-Хедж + Індекс & Таймер 09:45 (Polymarket 19:00 vs Bybit 10:00 Київ)")
+    st.markdown("#### ⏱ Авто-сканер 1D-хеджів (Polymarket 19:00 + Жива дошка Bybit / Deribit 10:00 Київ)")
     now_kyiv = datetime.now(timezone.utc) + timedelta(hours=2)
     t_0945 = now_kyiv.replace(hour=9, minute=45, second=0, microsecond=0)
     if now_kyiv >= t_0945: t_0945 += timedelta(days=1)
     rem_s = int((t_0945 - now_kyiv).total_seconds())
-    st.error(f"⏰ **ОБОВ'ЯЗКОВИЙ ВИХІД ДО 09:45 КИЇВ** (залишилось **{rem_s//3600}г {(rem_s%3600)//60}хв**). О 10:00 опціон Bybit експірується — закривайте обидві ноги синхронно о 09:45 ранку, щоб не залишити ставку Polymarket без захисту до 19:00!")
+    st.error(f"⏰ **ОБОВ'ЯЗКОВИЙ ВИХІД ДО 09:45 КИЇВ** (залишилось **{rem_s//3600}г {(rem_s%3600)//60}хв**). О 10:00 опціон експірується — закривайте обидві ноги синхронно о 09:45 ранку!")
 
-    c1, c2, c3, c4 = st.columns([1.2, 1.2, 1.0, 1.0])
-    coin = c1.selectbox("Актив (1D)", ["BTC", "ETH", "SOL"], key="h1_coin")
-    side = c2.selectbox("Напрямок Polymarket", ["UP (+ Put на Bybit)", "DOWN (+ Call на Bybit)"])
-    budget = c3.number_input("Бюджет угоди ($)", min_value=10.0, value=100.0, step=10.0, key="h1_bud")
-    opt_ask = c4.number_input("Ask опціону Bybit ($)", min_value=0.05, value=250.0 if coin=="BTC" else (7.5 if coin=="ETH" else 0.50), step=0.1)
-
+    c1, c2, c3 = st.columns([1.1, 1.3, 1.0])
+    coin = c1.selectbox("Актив (1D)", ["BTC", "ETH"], key="h1_coin")
     sp_now, ptb_def = spots[coin]
     au, ad = get_poly_1d(coin.lower(), ts)
+    auto_up = (sp_now >= ptb_def)
+    side = c2.selectbox("Напрямок (автовибір за спотом)", ["UP (+ Put страховка)", "DOWN (+ Call страховка)"], index=0 if auto_up else 1)
+    budget = c3.number_input("Бюджет угоди ($)", min_value=10.0, value=100.0, step=10.0, key="h1_bud")
+
     is_up = "UP" in side
-    raw_p = float((au if is_up else ad) or 0.68)
-    def_p = min(max(raw_p, 0.05), 0.95)
-
-    c5, c6, c7, c8 = st.columns(4)
-    p_ask = c5.number_input("Ціна ставки Ask ($)", min_value=0.01, max_value=0.99, value=def_p, step=0.01, format="%.3f")
-    p_opp = c6.number_input("Протилежна ціна ($)", min_value=0.01, max_value=0.99, value=round(1.0 - def_p, 3), step=0.01, format="%.3f")
-    target = c7.number_input("Price to Beat / Target ($)", min_value=0.1, value=float(round(ptb_def, 2)), step=1.0)
-    strike = c8.number_input("Страйк Bybit K ($)", min_value=0.1, value=float(round(sp_now, 0)), step=1.0)
-
-    spread_c = ((p_ask + p_opp) - 1.0) * 100
-    corr = (strike - target) if is_up else (target - strike)
+    need_t = "P" if is_up else "C"
     opt_nm = "Put" if is_up else "Call"
-    step = {"BTC": 0.01, "ETH": 0.1, "SOL": 1.0}[coin]
-    shock_p = round(target * (0.975 if is_up else 1.025), 2)
+    board, exp_code, src_nm = fetch_1d_option_board(coin)
+    filt = sorted([x for x in board if x[1] == need_t and 0.94 * sp_now <= x[2] <= 1.06 * sp_now], key=lambda x: x[2])
+
+    p_ask = float((au if is_up else ad) or 0.65)
+    p_opp = float((ad if is_up else au) or round(1.0 - p_ask, 3))
+
+    if not filt:
+        st.warning("Не вдалося завантажити живу дошку 1D-опціонів — перевірте з'єднання або натисніть «🔄 Оновити».")
+        return
+
+    best_opt = min(filt, key=lambda x: abs(x[2] - ptb_def))
+    opts_lbl = [f"{opt_nm} {USD}{x[2]:,.0f} — Ask {USD}{x[3]:,.2f} ({x[5]} {x[4]})" for x in filt]
+    sel_ix = st.selectbox("Жива дошка опціонів (автопідбір найближчого до PtB страйку):", range(len(filt)), index=filt.index(best_opt), format_func=lambda i: opts_lbl[i])
+    _, _, strike, opt_ask, exp_code, src_nm = filt[sel_ix]
+
+    corr = (strike - ptb_def) if is_up else (ptb_def - strike)
+    step = 0.01 if coin == "BTC" else 0.1
+    shock_p = round(ptb_def * (0.975 if is_up else 1.025), 2)
     intr_shock = max(strike - shock_p, 0.0) if is_up else max(shock_p - strike, 0.0)
 
     rows_md, res_list = [], []
@@ -46,31 +85,25 @@ def render_1d_hedge_tab(spots, ts):
         pnl_win = round(shares - budget, 2)
         pnl_shock = round((lots * intr_shock) - budget, 2)
         res_list.append((lots, opt_usd, fee, bet_usd, shares, pnl_win, pnl_shock))
-        rows_md.append(f"| **{title}** | **{lots} {opt_nm}** ({USD}{opt_usd:.2f} + ком. {USD}{fee:.2f}) | **{USD}{bet_usd:.2f}** ({shares:.1f} акц.) | **{pnl_win:+.2f}{USD}** | **{pnl_shock:+.2f}{USD}** *(при {USD}{shock_p:,.0f})* |")
+        rows_md.append(f"| **{title}** | **{lots} {opt_nm} {USD}{strike:,.0f}** ({USD}{opt_usd:.2f} + ком. {USD}{fee:.2f}) | **{USD}{bet_usd:.2f}** ({shares:.1f} акц.) | **{pnl_win:+.2f}{USD}** | **{pnl_shock:+.2f}{USD}** *(при {USD}{shock_p:,.0f})* |")
 
-    st.markdown(f"| Профіль захисту | Нога Bybit (10:00 Київ) | Нога Polymarket ({p_ask*100:.0f}¢) | Прогноз збувся | Різкий розворот 2.5% |\n|---|---|---|---|---|\n" + "\n".join(rows_md))
+    st.markdown(f"| Профіль захисту | Нога біржі ({src_nm} {exp_code}, 10:00 Київ) | Нога Polymarket ({p_ask*100:.0f}¢) | Прогноз збувся | Різкий розворот 2.5% |\n|---|---|---|---|---|\n" + "\n".join(rows_md))
 
-    dist_pct = (sp_now - target) / target * 100
-    dir_txt, shock_nm = ("Up", "дамп") if is_up else ("Down", "памп")
+    dist_pct = (sp_now - ptb_def) / ptb_def * 100
+    dir_txt = "Up" if is_up else "Down"
     zone_txt = "входить в оптимальну зону 50¢–72¢" if 0.50 <= p_ask <= 0.72 else ("задорога (> 80¢, вузький коридор)" if p_ask > 0.80 else "поза зоною 50¢–72¢")
     if corr > 0:
         idx = p_ask + (opt_ask / corr)
-        corr_txt = f"Страйк **{opt_nm} {USD}{strike:,.2f}** (Ask = {USD}{opt_ask:.2f}) перекриває цільовий рівень {USD}{target:,.2f} із запасом у **{USD}{corr:.2f}** (Індекс = **{idx:.4f}**)."
+        corr_txt = f"Страйк **{opt_nm} {USD}{strike:,.0f}** (живий Ask **{USD}{opt_ask:.2f}** на {src_nm} `{exp_code}`) перекриває ціль {USD}{ptb_def:,.2f} із запасом **{USD}{corr:.2f}** (**Індекс = {idx:.4f}**)."
     else:
-        corr_txt = f"Страйк **{opt_nm} {USD}{strike:,.2f}** (Ask = {USD}{opt_ask:.2f}) стоїть далі за цільовий рівень {USD}{target:,.2f} (мертва зона **{USD}{abs(corr):.2f}**)."
+        corr_txt = f"Страйк **{opt_nm} {USD}{strike:,.0f}** (живий Ask **{USD}{opt_ask:.2f}** на {src_nm} `{exp_code}`) стоїть далі за ціль {USD}{ptb_def:,.2f} (мертва зона **{USD}{abs(corr):.2f}**)."
 
     a, b = res_list[0], res_list[1]
-    report_md = f"""---
+    st.markdown(f"""---
 ### 📋 Автоматичний розбір та висновок аналітика
-
-**1. Вхідні дані та перевірка фільтрів**
-* **Ринок Polymarket:** *{coin} Up or Down Daily* (`Price to Beat`: **{USD}{target:,.2f}**, закриття о **19:00 за Києвом**).
-* **Поточна ціна та спот:** спот **{USD}{sp_now:,.2f}** (`{dist_pct:+.2f}%` від рівня старту), ставка **`{dir_txt}` = {p_ask*100:.0f}¢ ({USD}{p_ask:.3f})** — {zone_txt}, спред стакана `{spread_c:.1f}¢`.
-* **Критичне попередження щодо часу (10:00 Київ vs 19:00 Київ):** експірація 1D-опціону на Bybit відбувається о **10:00 за Києвом** (за 9 годин до розрахунку Polymarket о 19:00). **Обов’язково закрийте обидві ноги одночасно о 09:45 за Києвом** або візьміть опціон на наступний день для захисту до вечора.
-
-**2. Розрахунок пропорцій під бюджет {USD}{budget:.0f} (крок {step} {coin}, комісія Bybit)**
-* {corr_txt}
-* **Варіант А (Тактичний):** **{a[0]} лоти {opt_nm} {USD}{strike:,.2f}** (`{USD}{a[1]:.2f}` + ком. `{USD}{a[2]:.2f}`) + **{USD}{a[3]:.2f}** (`{a[4]:.1f}` акцій `{dir_txt}`) -> при успіху **{a[5]:+.2f}{USD}** (`{a[5]/budget*100:+.1f}%`), при розвороті на 2.5% (`{USD}{shock_p:,.0f}`) **{a[6]:+.2f}{USD}**.
-* **Варіант Б (Посилений):** **{b[0]} лоти {opt_nm} {USD}{strike:,.2f}** (`{USD}{b[1]:.2f}` + ком. `{USD}{b[2]:.2f}`) + **{USD}{b[3]:.2f}** (`{b[4]:.1f}` акцій `{dir_txt}`) -> при успіху **{b[5]:+.2f}{USD}** (`{b[5]/budget*100:+.1f}%`), при розвороті на 2.5% **{b[6]:+.2f}{USD}**.
-* *(Висновок: оптимальним є **Профіль А**, який залишає **{a[5]:+.2f}{USD}** прибутку за трендом і обрізає основний збиток при різкому розвороті ринку).*"""
-    st.markdown(report_md)
+* **Ринок Polymarket:** *{coin} Up or Down Daily* (`Price to Beat`: **{USD}{ptb_def:,.2f}**, спот **{USD}{sp_now:,.2f}**, відхилення `{dist_pct:+.2f}%`). Ставка **`{dir_txt}` = {p_ask*100:.0f}¢ ({USD}{p_ask:.3f})** — {zone_txt}.
+* **Синхронізація часу:** експірація опціону `{exp_code}` відбувається о **10:00 за Києвом** (за 9 годин до закриття Polymarket о 19:00). **Обов’язково закрийте обидві ноги одночасно о 09:45 за Києвом.**
+* **Розрахунок під бюджет {USD}{budget:.0f}:** {corr_txt}
+  * **Варіант А (Тактичний):** **{a[0]} лоти {opt_nm} {USD}{strike:,.0f}** (`{USD}{a[1]:.2f}`) + **{USD}{a[3]:.2f}** (`{a[4]:.1f}` акцій `{dir_txt}`) -> при успіху **{a[5]:+.2f}{USD}** (`{a[5]/budget*100:+.1f}%`), при розвороті на 2.5% **{a[6]:+.2f}{USD}**.
+  * **Варіант Б (Посилений):** **{b[0]} лоти {opt_nm} {USD}{strike:,.0f}** (`{USD}{b[1]:.2f}`) + **{USD}{b[3]:.2f}** (`{b[4]:.1f}` акцій `{dir_txt}`) -> при успіху **{b[5]:+.2f}{USD}** (`{b[5]/budget*100:+.1f}%`), при розвороті на 2.5% **{b[6]:+.2f}{USD}**.
+* *(Висновок: оптимальним є **Профіль А**, який залишає **{a[5]:+.2f}{USD}** прибутку за трендом і обрізає основний збиток при різкому розвороті ринку).*""")
