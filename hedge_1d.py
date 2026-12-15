@@ -14,7 +14,7 @@ def bs_1d(sp, k, iv, hrs, is_call):
     return round((sp * n1 - k * n2) if is_call else (k * (1.0 - n2) - sp * (1.0 - n1)), 4)
 
 @st.cache_data(ttl=60, show_spinner=False)
-def get_live_boards_v6():
+def get_boards_1d():
     now = datetime.now(timezone.utc)
     hdrs = {"User-Agent": "Mozilla/5.0"}
     bybit_u = P + "api" + D + "bybit" + D + "com" + S + "v5" + S + "market" + S + "tickers"
@@ -23,12 +23,8 @@ def get_live_boards_v6():
         try:
             r = requests.get(bybit_u, params={"category": "option", "baseCoin": sym}, headers=hdrs, timeout=4).json()
             if r.get("retCode") == 0:
-                lst = []
-                for it in r["result"]["list"]:
-                    pts, ask = it["symbol"].split("-"), float(it.get("ask1Price") or 0)
-                    if len(pts) == 4 and ask > 0:
-                        dl = (datetime.strptime(pts[1], "%d%b%y").replace(tzinfo=timezone.utc) + timedelta(hours=8) - now).total_seconds() / 3600.0
-                        if 1.0 <= dl <= 168.0: lst.append((dl, pts[3], float(pts[2]), ask, pts[1], "Bybit"))
+                lst = [( (datetime.strptime(it["symbol"].split("-")[1], "%d%b%y").replace(tzinfo=timezone.utc) + timedelta(hours=8) - now).total_seconds()/3600.0, it["symbol"].split("-")[3], float(it["symbol"].split("-")[2]), float(it["ask1Price"]), it["symbol"].split("-")[1], "Bybit") for it in r["result"]["list"] if len(it["symbol"].split("-"))==4 and float(it.get("ask1Price") or 0)>0]
+                lst = [x for x in lst if 1.0 <= x[0] <= 168.0]
                 if lst:
                     mdl = min(x[0] for x in lst)
                     boards[sym] = [x for x in lst if abs(x[0] - mdl) < 2.0]
@@ -50,42 +46,36 @@ def get_live_boards_v6():
     return boards
 
 @st.cache_data(ttl=90, show_spinner=False)
-def get_outcome_targets_v6():
-    out = {}
-    hdrs = {"User-Agent": "Mozilla/5.0"}
+def get_out_tgs():
+    out, hdrs = {}, {"User-Agent": "Mozilla/5.0"}
     for sym, sl in [("BTC", "binary-btc-1d"), ("ETH", "binary-eth-1d"), ("SOL", "binary-sol-1d"), ("HYPE", "binary-hype-1d")]:
         try:
-            txt = requests.get(OUT_BASE + sl, headers=hdrs, timeout=5).text
-            m = re.search(r"Target\s*\$?([\d,]+(?:\.\d+)?)", txt)
+            m = re.search(r"Target\s*\$?([\d,]+(?:\.\d+)?)", requests.get(OUT_BASE + sl, headers=hdrs, timeout=5).text)
             if m: out[sym] = (float(m.group(1).replace(",", "")), OUT_BASE + sl)
         except Exception: pass
     return out
 
-def build_cards(items):
+def render_cards(items):
     medals = {1: "🥇 #1", 2: "🥈 #2", 3: "🥉 #3"}
-    for i, it in enumerate(items, 1):
-        is_good = (0.50 <= it.get("pa", 0) <= 0.74 and it.get("wa", 0) > 0)
+    for i, (sc, sym, url, sp, ptb, au, ad, d_txt, pa, o_nm, k, la, oa, ba, wa, sap, lb, ob, bb, wb, sbp, exp_c, src) in enumerate(items, 1):
+        is_good = (0.50 <= pa <= 0.74 and wa > 0)
         brd, bg = ("#10b981", "#f0fdf4") if is_good else ("#d1d5db", "#ffffff")
-        dist = (it["sp"] - it["ptb"]) / it["ptb"] * 100
-        z_b = "✅ Оптимальна зона (50¢–72¢)" if 0.50 <= it["pa"] <= 0.72 else ("⚠️ Задорогий вхід (>80¢)" if it["pa"] > 0.80 else "ℹ️ Поза зоною 50¢–72¢")
-        b_u = "2px solid #16a34a" if it["dir"] == "UP" else "1px solid #bbf7d0"
-        b_d = "2px solid #dc2626" if it["dir"] == "DOWN" else "1px solid #fecaca"
-        u_b = f"<span style='background:#dcfce7;color:#166534;padding:3px 8px;border-radius:6px;border:{b_u}'><b>UP {it['au']*100:.0f}¢</b></span>"
-        d_b = f"<span style='background:#fee2e2;color:#991b1b;padding:3px 8px;border-radius:6px;border:{b_d}'><b>DOWN {it['ad']*100:.0f}¢</b></span>"
-        m_lbl = medals.get(i, f"#{i}")
-        card_html = (
+        dist = (sp - ptb) / ptb * 100
+        z_b = "✅ Оптимальна зона (50¢–72¢)" if 0.50 <= pa <= 0.72 else ("⚠️ Задорогий вхід (>80¢)" if pa > 0.80 else "ℹ️ Поза зоною 50¢–72¢")
+        u_b = f"<span style='background:#dcfce7;color:#166534;padding:3px 8px;border-radius:6px;border:{'2px solid #16a34a' if d_txt=='UP' else '1px solid #bbf7d0'}'><b>UP {au*100:.0f}¢</b></span>"
+        d_b = f"<span style='background:#fee2e2;color:#991b1b;padding:3px 8px;border-radius:6px;border:{'2px solid #dc2626' if d_txt=='DOWN' else '1px solid #fecaca'}'><b>DOWN {ad*100:.0f}¢</b></span>"
+        st.markdown(
             f"<div style='border:2px solid {brd};background:{bg};border-radius:10px;padding:11px;margin-bottom:9px'>"
             f"<div style='display:flex;justify-content:space-between;align-items:center;margin-bottom:5px'>"
-            f"<span style='font-size:15px'><b>{m_lbl} <a href='{it['url']}' target='_blank'>{it['sym']}</a></b> — Спот <b>{USD}{it['sp']:g}</b> vs Target <b>{USD}{it['ptb']:g}</b> (<b>{dist:+.2f}%</b>)</span>"
+            f"<span style='font-size:15px'><b>{medals.get(i, f'#{i}')} <a href='{url}' target='_blank'>{sym}</a></b> — Спот <b>{USD}{sp:g}</b> vs Target <b>{USD}{ptb:g}</b> (<b>{dist:+.2f}%</b>)</span>"
             f"<span>{u_b} &nbsp; {d_b} &nbsp; <small>{z_b}</small></span></div>"
             f"<div style='font-size:13px;color:#1f2937'>"
-            f"<b>🟢 Профіль А (~15%):</b> Купити <b>{it['la']} {it['onm']} {USD}{it['k']:g}</b> ({USD}{it['oa']:.2f}, <i>{it['src']} {it['exp']}</i>) + <b>{USD}{it['ba']:.2f}</b> ({it['sa']:.1f} акц. <b>{it['dir']}</b>) &rarr; Успіх: <b style='color:#059669'>{it['wa']:+.2f}{USD}</b> | Розворот 2.5%: <b>{it['sap']:+.2f}{USD}</b><br>"
-            f"<b>🔵 Профіль Б (~30%):</b> Купити <b>{it['lb']} {it['onm']} {USD}{it['k']:g}</b> ({USD}{it['ob']:.2f}) + <b>{USD}{it['bb']:.2f}</b> ({it['sb']:.1f} акц. <b>{it['dir']}</b>) &rarr; Успіх: <b style='color:#059669'>{it['wb']:+.2f}{USD}</b> | Розворот 2.5%: <b>{it['sbp']:+.2f}{USD}</b>"
-            f"</div></div>"
+            f"<b>🟢 Профіль А (~15%):</b> Купити <b>{la} {o_nm} {USD}{k:g}</b> ({USD}{oa:.2f}, <i>{src} {exp_c}</i>) + <b>{USD}{ba:.2f}</b> ({ba/pa:.1f} акц. <b>{d_txt}</b>) &rarr; Успіх: <b style='color:#059669'>{wa:+.2f}{USD}</b> | Розворот 2.5%: <b>{sap:+.2f}{USD}</b><br>"
+            f"<b>🔵 Профіль Б (~30%):</b> Купити <b>{lb} {o_nm} {USD}{k:g}</b> ({USD}{ob:.2f}) + <b>{USD}{bb:.2f}</b> ({bb/pa:.1f} акц. <b>{d_txt}</b>) &rarr; Успіх: <b style='color:#059669'>{wb:+.2f}{USD}</b> | Розворот 2.5%: <b>{sbp:+.2f}{USD}</b>"
+            f"</div></div>", unsafe_allow_html=True
         )
-        st.markdown(card_html, unsafe_allow_html=True)
 
-def calc_list(rows_in, boards, iv_b, iv_e, budget, hrs_opt, exp_d):
+def calc_items(rows_in, boards, iv_b, iv_e, budget, hrs_opt, exp_d):
     res = []
     for sym, url, dv, beta, sp, ptb, au, ad in rows_in:
         is_up = sp >= ptb
@@ -101,20 +91,18 @@ def calc_list(rows_in, boards, iv_b, iv_e, budget, hrs_opt, exp_d):
         stp = STEPS[sym]
         la = max(stp, round(round((budget * 0.15) / o_ask / stp) * stp, 2))
         oa = round(la * o_ask, 2)
-        fa = min(round(sp * 0.0003 * la, 2), round(oa * 0.125, 2))
-        ba = round(max(budget - oa - fa, 0.0), 2)
+        ba = round(max(budget - oa - min(round(sp * 0.0003 * la, 2), round(oa * 0.125, 2)), 0.0), 2)
         wa = round((ba / pa) - budget, 2)
         lb = max(stp, round(round((budget * 0.30) / o_ask / stp) * stp, 2))
         ob = round(lb * o_ask, 2)
-        fb = min(round(sp * 0.0003 * lb, 2), round(ob * 0.125, 2))
-        bb = round(max(budget - ob - fb, 0.0), 2)
+        bb = round(max(budget - ob - min(round(sp * 0.0003 * lb, 2), round(ob * 0.125, 2)), 0.0), 2)
         wb = round((bb / pa) - budget, 2)
         sh_p = round(ptb * (0.975 if is_up else 1.025), 4)
         intr = max(k - sh_p, 0.0) if is_up else max(sh_p - k, 0.0)
         sap, sbp = round((la * intr) - budget, 2), round((lb * intr) - budget, 2)
         sc = (wa / budget * 100) + (sap / budget * 40) + (15.0 if 0.50 <= pa <= 0.72 else (-25.0 if pa > 0.82 else 0.0)) + (5.0 if src != "Модель" else 0.0)
-        res.append({"sc": sc, "sym": sym, "url": url, "sp": sp, "ptb": ptb, "au": au, "ad": ad, "dir": d_txt, "pa": pa, "onm": o_nm, "k": k, "oa": oa, "ba": ba, "sa": ba/pa, "wa": wa, "sap": sap, "lb": lb, "ob": ob, "bb": bb, "sb": bb/pa, "wb": wb, "sbp": sbp, "exp": exp_c, "src": src})
-    return sorted(res, key=lambda x: x["sc"], reverse=True)
+        res.append((sc, sym, url, sp, ptb, au, ad, d_txt, pa, o_nm, k, la, oa, ba, wa, sap, lb, ob, bb, wb, sbp, exp_c, src))
+    return sorted(res, key=lambda x: x[0], reverse=True)
 
 def render_1d_hedge_tab(spots, ts):
     now = datetime.now(timezone.utc)
@@ -126,28 +114,22 @@ def render_1d_hedge_tab(spots, ts):
     c1.error(f"⏰ **Опціони Bybit/Deribit експіруються о 10:00 Київ** (до 09:45 залишилось **{rs//3600}г {(rs%3600)//60}хв**).")
     budget = c2.number_input("Бюджет угоди ($)", min_value=10.0, value=100.0, step=10.0, key="h1_bud")
 
-    boards = get_live_boards_v6()
-    iv_b, iv_e = get_iv("BTC"), get_iv("ETH")
+    boards, (iv_b, iv_e) = get_boards_1d(), (get_iv("BTC"), get_iv("ETH"))
     t08 = now.replace(hour=8, minute=0, second=0, microsecond=0)
     if now >= t08: t08 += timedelta(days=1)
     hrs_opt, exp_d = (t08 - now).total_seconds() / 3600.0, t08.strftime("%d%b%y").upper()
 
     st.markdown("### 🟦 1. Polymarket — Денні хеджі 1D (розрахунок о 19:00 Київ, закриття ніг о 09:45 ранку)")
     poly_in = [(sym, f"{WEB}/{slug}-updown-1d-{ts}", dv, beta, spots[sym][0], spots[sym][1], *get_poly_1d(slug, ts)) for _, sym, _, slug, dv, beta, _ in COINS if sym in spots]
-    poly_items = calc_list([x for x in poly_in if x[6] and x[7]], boards, iv_b, iv_e, budget, hrs_opt, exp_d)
-    if poly_items: build_cards(poly_items)
+    poly_items = calc_items([x for x in poly_in if x[6] and x[7]], boards, iv_b, iv_e, budget, hrs_opt, exp_d)
+    if poly_items: render_cards(poly_items)
 
     st.markdown("---")
     st.markdown("### 🟪 2. Outcome.xyz — Денні хеджі 1D (розрахунок о 08:00 Київ / 06:00 UTC, продаж опціону о 08:05)")
     t06 = now.replace(hour=6, minute=0, second=0, microsecond=0)
     if now >= t06: t06 += timedelta(days=1)
     hrs_out = max((t06 - now).total_seconds() / 3600.0, 0.2)
-    tgs = get_outcome_targets_v6()
-    out_in = []
-    for _, sym, _, _, dv, beta, _ in COINS:
-        if sym in spots and sym in tgs:
-            sp, (tgt, url_o) = spots[sym][0], tgs[sym]
-            pu, pd = calc_prob(sp, tgt, (iv_b if dv == "BTC" else iv_e) * beta, hrs_out)
-            out_in.append((sym, url_o, dv, beta, sp, tgt, round(min(pu + 0.01, 0.98), 2), round(min(pd + 0.01, 0.98), 2)))
-    out_items = calc_list(out_in, boards, iv_b, iv_e, budget, hrs_opt, exp_d)
-    if out_items: build_cards(out_items)
+    tgs = get_out_tgs()
+    out_in = [(sym, tgs[sym][1], dv, beta, spots[sym][0], tgs[sym][0], round(min(calc_prob(spots[sym][0], tgs[sym][0], (iv_b if dv=="BTC" else iv_e)*beta, hrs_out)[0]+0.01, 0.98), 2), round(min(calc_prob(spots[sym][0], tgs[sym][0], (iv_b if dv=="BTC" else iv_e)*beta, hrs_out)[1]+0.01, 0.98), 2)) for _, sym, _, _, dv, beta, _ in COINS if sym in spots and sym in tgs]
+    out_items = calc_items(out_in, boards, iv_b, iv_e, budget, hrs_opt, exp_d)
+    if out_items: render_cards(out_items)
