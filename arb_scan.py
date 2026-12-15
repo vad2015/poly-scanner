@@ -12,7 +12,7 @@ def bs_opt(sp, k, iv, days, is_call):
 
 def scan_arb_pairs(spots, iv_b=0.67, iv_e=0.71):
     pairs, now = [], datetime.now(timezone.utc)
-    targets, seen, evs = [], set(), []
+    targets, seen, seen_pairs, evs = [], set(), set(), []
     for tag_s in ("crypto-prices", "crypto"):
         try:
             r = requests.get(f"{POLY}/events?active=true&closed=false&tag_slug={tag_s}&order=volume24hr&ascending=false&limit=150", timeout=8).json()
@@ -78,24 +78,31 @@ def scan_arb_pairs(spots, iv_b=0.67, iv_e=0.71):
                         dl = (datetime.strptime(pts[1], "%d%b%y").replace(tzinfo=timezone.utc) + timedelta(hours=8) - now).total_seconds() / 86400.0
                         if 0.15 <= dl <= 420.0: opts.append((pts[3], float(pts[2]), ap * up, pts[1], "Deribit", dl))
             except Exception: pass
-        if not opts and sym not in ("BTC", "ETH"):
-            for _, sp, iv, days, _, _, _, _, _, _, _, _ in c_tgs:
+
+        for _, sp, iv, days, tv, p_no, p_yes, is_up, is_ot, dt_s, ev_slug, hz in c_tgs:
+            cur_opts = list(opts)
+            if not cur_opts and sym not in ("BTC", "ETH"):
                 step = 1000 if sp > 10000 else (50 if sp > 500 else (5 if sp > 20 else (0.5 if sp > 2 else 0.05)))
                 for mult in range(-6, 7):
                     ks = round(round(sp / step) * step + mult * step, 4)
                     if ks > 0:
-                        opts.append(("C", ks, bs_opt(sp, ks, iv, days, True) * 1.05, f"{days:.0f}д", "Модель", days))
-                        opts.append(("P", ks, bs_opt(sp, ks, iv, days, False) * 1.05, f"{days:.0f}д", "Модель", days))
-        for _, sp, iv, days, tv, p_no, p_yes, is_up, is_ot, dt_s, ev_slug, hz in c_tgs:
+                        cur_opts.append(("C", ks, bs_opt(sp, ks, iv, days, True) * 1.05, f"{days:.0f}д", "Модель", days))
+                        cur_opts.append(("P", ks, bs_opt(sp, ks, iv, days, False) * 1.05, f"{days:.0f}д", "Модель", days))
             need_no = "C" if is_up else "P"
-            for ot_c, kv, ask_u, ex_s, src, dl in opts:
+            for ot_c, kv, ask_u, ex_s, src, dl in sorted(cur_opts, key=lambda x: x[5]):
                 if dl < (days - 0.5) or ask_u < 0.03: continue
                 if 0.50 <= p_no <= 0.97 and ot_c == need_no and ((is_up and kv < tv) or (not is_up and kv > tv)):
+                    pk = (sym, round(tv, 2), dt_s, "No", round(kv, 2))
+                    if pk in seen_pairs: continue
+                    seen_pairs.add(pk)
                     idx = p_no + (ask_u / abs(tv - kv))
                     if 0.90 <= idx <= 1.05:
                         arr, onm = ("↑" if is_up else "↓"), ("Call" if is_up else "Put")
                         pairs.append((idx, sym, arr, tv, f"[{hz}] No {p_no*100:.0f}¢ ({dt_s})", f"{onm} {USD}{kv:,.2f} ({ex_s})", ask_u, src, f"[{hz}] {sym} {arr} {USD}{tv:,.2f}: No {p_no*100:.0f}¢ + {onm} {USD}{kv:,.2f} ({USD}{ask_u:,.2f} {src}) -> {idx:.3f}", f"{WEB}/{ev_slug}"))
                 if (not is_ot) and is_up and 0.50 <= p_yes <= 0.97 and ot_c == "P" and kv > tv:
+                    pk = (sym, round(tv, 2), dt_s, "Yes", round(kv, 2))
+                    if pk in seen_pairs: continue
+                    seen_pairs.add(pk)
                     idx = p_yes + (ask_u / abs(kv - tv))
                     if 0.90 <= idx <= 1.05:
                         pairs.append((idx, sym, "↑", tv, f"[{hz}] Yes {p_yes*100:.0f}¢ ({dt_s})", f"Put {USD}{kv:,.2f} ({ex_s})", ask_u, src, f"[{hz}] {sym} ↑ {USD}{tv:,.2f}: Yes {p_yes*100:.0f}¢ + Put {USD}{kv:,.2f} ({USD}{ask_u:,.2f} {src}) -> {idx:.3f}", f"{WEB}/{ev_slug}"))
