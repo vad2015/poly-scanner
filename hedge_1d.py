@@ -68,10 +68,23 @@ def build_cards(items, link_fn, budget):
         brd, bg = ("#10b981", "#f0fdf4") if is_good else ("#d1d5db", "#ffffff")
         dist = (it["sp"] - it["ptb"]) / it["ptb"] * 100
         z_b = "✅ Оптимальна зона (50¢–72¢)" if 0.50 <= it["pa"] <= 0.72 else ("⚠️ Задорогий вхід (>80¢)" if it["pa"] > 0.80 else "ℹ️ Поза зоною 50¢–72¢")
-        u_b = f"<span style='background:#dcfce7;color:#166534;padding:3px 8px;border-radius:6px;border:{'2px solid #16a34a' if it['dir']=='UP' else '1px solid #bbf7d0'}'><b>UP {it['au']*100:.0f}¢</b></span>"
-        d_b = f"<span style='background:#fee2e2;color:#991b1b;padding:3px 8px;border-radius:6px;border:{'2px solid #dc2626' if it['dir']=='DOWN' else '1px solid #fecaca'}'><b>DOWN {it['ad']*100:.0f}¢</b></span>"
+        b_u = "2px solid #16a34a" if it["dir"] == "UP" else "1px solid #bbf7d0"
+        b_d = "2px solid #dc2626" if it["dir"] == "DOWN" else "1px solid #fecaca"
+        u_b = f"<span style='background:#dcfce7;color:#166534;padding:3px 8px;border-radius:6px;border:{b_u}'><b>UP {it['au']*100:.0f}¢</b></span>"
+        d_b = f"<span style='background:#fee2e2;color:#991b1b;padding:3px 8px;border-radius:6px;border:{b_d}'><b>DOWN {it['ad']*100:.0f}¢</b></span>"
         url = link_fn(it)
-        st.markdown(f"<div style='border:2px solid {brd};background:{bg};border-radius:10px;padding:11px;margin-bottom:9px'><div style='display:flex;justify-content:space-between;align-items:center;margin-bottom:5px'><span style='font-size:15px'><b>{medals.get(i, f'#{i}')} <a href='{url}' target='_blank'>{it['sym']}</a></b> — Спот <b>{USD}{it['sp']:g}</b> vs Target <b>{USD}{it['ptb']:g}</b> (<b>{dist:+.2f}%</b>)</span><span>{u_b} &nbsp; {d_b} &nbsp; <small>{z_b}</small></span></div><div style='font-size:13px;color:#1f2937'><b>🟢 Профіль А (~15%):</b> Купити <b>{it['la']} {it['onm']} {USD}{it['k']:g}</b> ({USD}{it['oa']:.2f}, <i>{it['src']} {it['exp']}</i>) + <b>{USD}{it['ba']:.2f}</b> ({it['sa']:.1f} акц. <b>{it['dir']}</b>) &rarr; Успіх: <b style='color:#059669'>{it['wa']:+.2f}{USD}</b> | Розворот 2.5%: <b>{it['sap']:+.2f}{USD}</b><br><b>🔵 Профіль Б (~30%):</b> Купити <b>{it['lb']} {it['onm']} {USD}{it['k']:g}</b> ({USD}{it['ob']:.2f}) + <b>{USD}{it['bb']:.2f}</b> ({it['sb']:.1f} акц. <b>{it['dir']}</b>) &rarr; Успіх: <b style='color:#059669'>{it['wb']:+.2f}{USD}</b> | Розворот 2.5%: <b>{it['sbp']:+.2f}{USD}</b></div></div>", unsafe_allow_html=True)
+        m_lbl = medals.get(i, f"#{i}")
+        card_html = (
+            f"<div style='border:2px solid {brd};background:{bg};border-radius:10px;padding:11px;margin-bottom:9px'>"
+            f"<div style='display:flex;justify-content:space-between;align-items:center;margin-bottom:5px'>"
+            f"<span style='font-size:15px'><b>{m_lbl} <a href='{url}' target='_blank'>{it['sym']}</a></b> — Спот <b>{USD}{it['sp']:g}</b> vs Target <b>{USD}{it['ptb']:g}</b> (<b>{dist:+.2f}%</b>)</span>"
+            f"<span>{u_b} &nbsp; {d_b} &nbsp; <small>{z_b}</small></span></div>"
+            f"<div style='font-size:13px;color:#1f2937'>"
+            f"<b>🟢 Профіль А (~15%):</b> Купити <b>{it['la']} {it['onm']} {USD}{it['k']:g}</b> ({USD}{it['oa']:.2f}, <i>{it['src']} {it['exp']}</i>) + <b>{USD}{it['ba']:.2f}</b> ({it['sa']:.1f} акц. <b>{it['dir']}</b>) &rarr; Успіх: <b style='color:#059669'>{it['wa']:+.2f}{USD}</b> | Розворот 2.5%: <b>{it['sap']:+.2f}{USD}</b><br>"
+            f"<b>🔵 Профіль Б (~30%):</b> Купити <b>{it['lb']} {it['onm']} {USD}{it['k']:g}</b> ({USD}{it['ob']:.2f}) + <b>{USD}{it['bb']:.2f}</b> ({it['sb']:.1f} акц. <b>{it['dir']}</b>) &rarr; Успіх: <b style='color:#059669'>{it['wb']:+.2f}{USD}</b> | Розворот 2.5%: <b>{it['sbp']:+.2f}{USD}</b>"
+            f"</div></div>"
+        )
+        st.markdown(card_html, unsafe_allow_html=True)
 
 def calc_list(rows_in, boards, iv_b, iv_e, budget, hrs_opt, exp_d):
     res = []
