@@ -55,24 +55,14 @@ def scan_arb_pairs(spots, iv_b=0.67, iv_e=0.71):
                     seen.add(t_key)
                     targets.append((sym, sp, iv, days, st_val, round(1.0 - bid, 3), round(ask, 3), is_up, is_ot, f"{edt.day} {MON_UA.get(edt.strftime('%b'), '')}", slug, hz))
 
-    bybit_u = P + "api" + D + "bybit" + D + "com" + S + "v5" + S + "market" + S + "tickers"
-    for cid, sym, pair, slug, dv, beta, full_nm in COINS:
+        for cid, sym, pair, slug, dv, beta, full_nm in COINS:
         c_tgs = [t for t in targets if t[0] == sym]
         if not c_tgs: continue
         opts = []
-        if sym in ("BTC", "ETH", "SOL"):
+        if sym in ("BTC", "ETH"):
             try:
-                r = requests.get(bybit_u, params={"category": "option", "baseCoin": sym}, headers={"User-Agent": "Mozilla/5.0"}, timeout=5).json()
-                if r.get("retCode") == 0:
-                    for it in r["result"]["list"]:
-                        pts, ap = it["symbol"].split("-"), float(it.get("ask1Price") or 0)
-                        if len(pts) == 4 and ap > 0:
-                            dl = (datetime.strptime(pts[1], "%d%b%y").replace(tzinfo=timezone.utc) + timedelta(hours=8) - now).total_seconds() / 86400.0
-                            if 0.15 <= dl <= 420.0: opts.append((pts[3], float(pts[2]), ap, pts[1], "Bybit", dl))
-            except Exception: pass
-        if not opts and sym in ("BTC", "ETH"):
-            try:
-                for b in requests.get(f"{DERIBIT}/get_book_summary_by_currency?currency={sym}&kind=option", timeout=10).json().get("result", []):
+                r = requests.get(f"{DERIBIT}/get_book_summary_by_currency", params={"currency": sym, "kind": "option"}, headers={"User-Agent": "Mozilla/5.0"}, timeout=15).json()
+                for b in r.get("result", []):
                     pts, ap, up = b.get("instrument_name", "").split("-"), float(b.get("ask_price") or 0), float(b.get("underlying_price") or 0)
                     if len(pts) == 4 and ap > 0 and up > 0:
                         dl = (datetime.strptime(pts[1], "%d%b%y").replace(tzinfo=timezone.utc) + timedelta(hours=8) - now).total_seconds() / 86400.0
@@ -81,16 +71,18 @@ def scan_arb_pairs(spots, iv_b=0.67, iv_e=0.71):
 
         for _, sp, iv, days, tv, p_no, p_yes, is_up, is_ot, dt_s, ev_slug, hz in c_tgs:
             cur_opts = list(opts)
-            if not cur_opts:
-                step = 1000 if sp > 10000 else (50 if sp > 500 else (5 if sp > 20 else (0.5 if sp > 2 else (0.05 if sp > 0.2 else 0.005))))
+            if not cur_opts and sym not in ("BTC", "ETH"):
+                step = 5.0 if sp > 20 else (0.5 if sp > 2 else (0.05 if sp > 0.2 else 0.005))
                 for mult in range(-7, 8):
                     ks = round(round(sp / step) * step + mult * step, 4)
                     if ks > 0:
-                        cur_opts.append(("C", ks, bs_opt(sp, ks, iv, days, True) * 1.05, f"{days:.0f}д", "Модель", days))
-                        cur_opts.append(("P", ks, bs_opt(sp, ks, iv, days, False) * 1.05, f"{days:.0f}д", "Модель", days))
+                        cur_opts.append(("C", ks, bs_opt(sp, ks, iv, days, True) * 1.15, f"{days:.0f}д", "Модель", days))
+                        cur_opts.append(("P", ks, bs_opt(sp, ks, iv, days, False) * 1.25, f"{days:.0f}д", "Модель", days))
             need_no = "C" if is_up else "P"
             for ot_c, kv, ask_u, ex_s, src, dl in sorted(cur_opts, key=lambda x: x[5]):
-                if dl < (days - 0.5) or ask_u < 0.01: continue
+                if dl < (days - 0.5) or ask_u < 0.02: continue
+                k_fmt = f"{kv:,.0f}" if kv >= 100 else f"{kv:,.4g}"
+                t_fmt = f"{tv:,.0f}" if tv >= 100 else f"{tv:,.4g}"
                 if 0.50 <= p_no <= 0.97 and ot_c == need_no and ((is_up and kv < tv) or (not is_up and kv > tv)):
                     pk = (sym, round(tv, 2), dt_s, "No", round(kv, 2))
                     if pk in seen_pairs: continue
@@ -98,9 +90,15 @@ def scan_arb_pairs(spots, iv_b=0.67, iv_e=0.71):
                     idx = p_no + (ask_u / abs(tv - kv))
                     if 0.90 <= idx <= 1.15:
                         arr, onm = ("↑" if is_up else "↓"), ("Call" if is_up else "Put")
-                        pairs.append((idx, sym, arr, tv, f"[{hz}] No {p_no*100:.0f}¢ ({dt_s})", f"{onm} {USD}{kv:,.4g} ({ex_s})", ask_u, src, f"[{hz}] {sym} {arr} {USD}{tv:,.4g}: No {p_no*100:.0f}¢ + {onm} {USD}{kv:,.4g} ({USD}{ask_u:,.2f} {src}) -> {idx:.3f}", f"{WEB}/{ev_slug}"))
+                        pairs.append((idx, sym, arr, tv, f"[{hz}] No {p_no*100:.0f}¢ ({dt_s})", f"{onm} {USD}{k_fmt} ({ex_s})", ask_u, src, f"[{hz}] {sym} {arr} {USD}{t_fmt}: No {p_no*100:.0f}¢ + {onm} {USD}{k_fmt} ({USD}{ask_u:,.2f} {src}) -> {idx:.3f}", f"{WEB}/{ev_slug}"))
                 if (not is_ot) and is_up and 0.50 <= p_yes <= 0.97 and ot_c == "P" and kv > tv:
                     pk = (sym, round(tv, 2), dt_s, "Yes", round(kv, 2))
+                    if pk in seen_pairs: continue
+                    seen_pairs.add(pk)
+                    idx = p_yes + (ask_u / abs(kv - tv))
+                    if 0.90 <= idx <= 1.15:
+                        pairs.append((idx, sym, "↑", tv, f"[{hz}] Yes {p_yes*100:.0f}¢ ({dt_s})", f"Put {USD}{k_fmt} ({ex_s})", ask_u, src, f"[{hz}] {sym} ↑ {USD}{t_fmt}: Yes {p_yes*100:.0f}¢ + Put {USD}{k_fmt} ({USD}{ask_u:,.2f} {src}) -> {idx:.3f}", f"{WEB}/{ev_slug}"))
+    return sorted(pairs, key=lambda x: x[0])
                     if pk in seen_pairs: continue
                     seen_pairs.add(pk)
                     idx = p_yes + (ask_u / abs(kv - tv))
