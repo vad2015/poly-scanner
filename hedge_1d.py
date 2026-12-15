@@ -1,16 +1,15 @@
 import requests
 import streamlit as st
 from datetime import datetime, timezone, timedelta
-from engine import *
-
-BYBIT_OPT = P + "api" + D + "bybit" + D + "com" + S + "v5" + S + "market" + S + "tickers"
+from engine import USD, DERIBIT, get_poly_1d
 
 def fetch_1d_option_board(coin):
     now = datetime.now(timezone.utc)
     board = []
     hdrs = {"User-Agent": "Mozilla/5.0"}
+    bybit_url = "https://" + "https://bybit.com"
     try:
-        r = requests.get(BYBIT_OPT, params={"category": "option", "baseCoin": coin}, headers=hdrs, timeout=4).json()
+        r = requests.get(bybit_url, params={"category": "option", "baseCoin": coin}, headers=hdrs, timeout=4).json()
         if r.get("retCode") == 0:
             for it in r["result"]["list"]:
                 pts = it["symbol"].split("-")
@@ -19,7 +18,9 @@ def fetch_1d_option_board(coin):
                     dl = (datetime.strptime(pts[1], "%d%b%y").replace(tzinfo=timezone.utc) + timedelta(hours=8) - now).total_seconds() / 3600.0
                     if 1.0 <= dl <= 120.0:
                         board.append((dl, pts[3], float(pts[2]), ask, pts[1], "Bybit"))
-    except Exception: pass
+    except Exception:
+        pass
+
     if not board and coin in ("BTC", "ETH"):
         try:
             r = requests.get(f"{DERIBIT}/get_book_summary_by_currency", params={"currency": coin, "kind": "option"}, headers=hdrs, timeout=8).json()
@@ -30,8 +31,11 @@ def fetch_1d_option_board(coin):
                     dl = (datetime.strptime(pts[1], "%d%b%y").replace(tzinfo=timezone.utc) + timedelta(hours=8) - now).total_seconds() / 3600.0
                     if 1.0 <= dl <= 120.0:
                         board.append((dl, pts[3], float(pts[2]), round(ap * up, 2), pts[1], "Deribit"))
-        except Exception: pass
-    if not board: return [], "", ""
+        except Exception:
+            pass
+
+    if not board:
+        return [], "", ""
     min_dl = min(x[0] for x in board)
     near = [x for x in board if abs(x[0] - min_dl) < 2.0]
     return near, near[0][4], near[0][5]
@@ -40,7 +44,8 @@ def render_1d_hedge_tab(spots, ts):
     st.markdown("#### ⏱ Авто-сканер 1D-хеджів (Polymarket 19:00 + Жива дошка Bybit / Deribit 10:00 Київ)")
     now_kyiv = datetime.now(timezone.utc) + timedelta(hours=2)
     t_0945 = now_kyiv.replace(hour=9, minute=45, second=0, microsecond=0)
-    if now_kyiv >= t_0945: t_0945 += timedelta(days=1)
+    if now_kyiv >= t_0945:
+        t_0945 += timedelta(days=1)
     rem_s = int((t_0945 - now_kyiv).total_seconds())
     st.error(f"⏰ **ОБОВ'ЯЗКОВИЙ ВИХІД ДО 09:45 КИЇВ** (залишилось **{rem_s//3600}г {(rem_s%3600)//60}хв**). О 10:00 опціон експірується — закривайте обидві ноги синхронно о 09:45 ранку!")
 
@@ -59,7 +64,6 @@ def render_1d_hedge_tab(spots, ts):
     filt = sorted([x for x in board if x[1] == need_t and 0.94 * sp_now <= x[2] <= 1.06 * sp_now], key=lambda x: x[2])
 
     p_ask = float((au if is_up else ad) or 0.65)
-    p_opp = float((ad if is_up else au) or round(1.0 - p_ask, 3))
 
     if not filt:
         st.warning("Не вдалося завантажити живу дошку 1D-опціонів — перевірте з'єднання або натисніть «🔄 Оновити».")
