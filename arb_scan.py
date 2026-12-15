@@ -79,8 +79,8 @@ def scan_arb_pairs(spots, iv_b=0.67, iv_e=0.71):
                         cur_opts.append(("C", ks, bs_opt(sp, ks, iv, days, True) * 1.15, f"{days:.0f}д", "Модель", days))
                         cur_opts.append(("P", ks, bs_opt(sp, ks, iv, days, False) * 1.25, f"{days:.0f}д", "Модель", days))
             need_no = "C" if is_up else "P"
-            for ot_c, kv, ask_u, ex_s, src, dl in sorted(cur_opts, key=lambda x: x[5]):
-                if dl < (days - 0.5) or ask_u < 0.02: continue
+                        for ot_c, kv, ask_u, ex_s, src, dl in sorted(cur_opts, key=lambda x: x[5]):
+                if dl < (days - 0.15) or ask_u < 0.02: continue
                 k_fmt = f"{kv:,.0f}" if kv >= 100 else f"{kv:,.4g}"
                 t_fmt = f"{tv:,.0f}" if tv >= 100 else f"{tv:,.4g}"
                 if 0.50 <= p_no <= 0.97 and ot_c == need_no and ((is_up and kv < tv) or (not is_up and kv > tv)):
