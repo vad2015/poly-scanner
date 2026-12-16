@@ -38,6 +38,8 @@ c5.write("")
 if c5.button("🔄 Оновити", use_container_width=True):
     st.cache_data.clear()
     st.rerun()
+t_items = [f"<b>{c[1]}:</b> <span style='color:#10b981'>{USD}{spots[c[1]][0]:,.4g}</span>" if spots[c[1]][0] < 10 else f"<b>{c[1]}:</b> <span style='color:#10b981'>{USD}{spots[c[1]][0]:,.2f}</span>" for c in COINS if c[1] in spots]
+st.markdown(f"<div style='background:#111827;color:#f9fafb;padding:7px 14px;border-radius:8px;font-size:13px;margin-bottom:8px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px'>{' &nbsp;|&nbsp; '.join(t_items)}</div>", unsafe_allow_html=True)
 
 @st.cache_data(ttl=90, show_spinner="Скануємо ринки та CLOB...")
 def load_all_scans(spots_in, iv_b_in, iv_e_in, bank_in):
