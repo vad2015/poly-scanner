@@ -138,24 +138,33 @@ with t6:
             else: st.warning(item[8] + f"\n🔗 {item[9]}")
 
 with t7:
-    hc1, hc2, hc3, hc4, hc5 = st.columns(5)
-    h_coin = hc1.selectbox("Актив", [c[1] for c in COINS])
-    h_budget = hc2.number_input("Бюджет угоди", min_value=10.0, value=100.0, step=10.0)
-    h_p = hc3.number_input("Ціна No / Yes", min_value=0.01, max_value=0.99, value=0.91, step=0.01, format="%.3f")
-    h_t = hc4.number_input("Ціль Polymarket T", min_value=0.1, value=60000.0 if h_coin=="BTC" else (2000.0 if h_coin=="ETH" else 80.0), step=1.0)
-    h_k = hc5.number_input("Страйк біржі K", min_value=0.1, value=55000.0 if h_coin=="BTC" else (1850.0 if h_coin=="ETH" else 71.0), step=1.0)
-    hc6, _ = st.columns([1, 3])
-    h_ask = hc6.number_input("Ask опціону", min_value=0.01, value=380.0 if h_coin=="BTC" else (12.0 if h_coin=="ETH" else 0.70), step=0.1)
-    corridor = abs(h_t - h_k)
-    step_lot = {"BTC": 0.01, "ETH": 0.1, "SOL": 1.0, "XRP": 10.0, "BNB": 0.1, "DOGE": 100.0, "HYPE": 1.0}[h_coin]
-    sp_now = spots[h_coin][0]
-    if corridor > 0:
-        idx = h_p + (h_ask / corridor)
-        exact_c = (h_budget / idx) / corridor
-        lots_up = max(step_lot, round((int(exact_c / step_lot) + (1 if exact_c % step_lot > 0 else 0)) * step_lot, 2))
-        opt_cost, bet_usd = round(lots_up * h_ask, 2), round(max(h_budget - round(lots_up * h_ask, 2), 0), 2)
-        shares_no, fee_bybit = bet_usd / h_p, round(sp_now * 0.0003 * lots_up, 2)
-        st.info(f"**Індекс = {idx:.4f}** | Коридор: **{USD}{corridor:,.2f}** | Нога біржі: **{lots_up} лотів ({USD}{opt_cost:.2f})** | Нога Polymarket: **{USD}{bet_usd:.2f} ({shares_no:.1f} акцій)** | Флет: **{shares_no - h_budget - fee_bybit:+.2f}** | Пробій: **{(lots_up * corridor) - h_budget - fee_bybit:+.2f}**")
+    st.caption("Введіть усі параметри у потрібну форму та натисніть «🧮 Розрахувати» — сторінка не перезавантажуватиметься під час набору цифр.")
+    def_presets = [("BTC", 100.0, 0.920, 57500.0, 53000.0, 260.0), ("ETH", 100.0, 0.900, 1000.0, 1200.0, 32.0), ("SOL", 100.0, 0.850, 40.0, 45.0, 0.85), ("BTC", 100.0, 0.860, 55000.0, 50000.0, 625.0), ("ETH", 100.0, 0.960, 1900.0, 1700.0, 7.0)]
+    for idx_f, (d_c, d_b, d_p, d_t, d_k, d_a) in enumerate(def_presets, 1):
+        with st.form(key=f"calc_form_{idx_f}"):
+            fc1, fc2, fc3, fc4, fc5, fc6, fc7 = st.columns([0.9, 1.0, 0.9, 1.1, 1.1, 1.0, 1.0])
+            h_coin = fc1.selectbox(f"#{idx_f} Актив", [c[1] for c in COINS], index=[c[1] for c in COINS].index(d_c))
+            h_budget = fc2.number_input("Бюджет ($)", min_value=10.0, value=d_b, step=10.0)
+            h_p = fc3.number_input("No / Yes", min_value=0.01, max_value=0.99, value=d_p, step=0.01, format="%.3f")
+            h_t = fc4.number_input("Ціль T", min_value=0.001, value=d_t, step=1.0, format="%.2f")
+            h_k = fc5.number_input("Страйк K", min_value=0.001, value=d_k, step=1.0, format="%.2f")
+            h_ask = fc6.number_input("Ask опц.", min_value=0.001, value=d_a, step=0.1, format="%.2f")
+            fc7.write("")
+            sub = fc7.form_submit_button("🧮 Розрахувати", use_container_width=True)
+            corridor = abs(h_t - h_k)
+            step_lot = {"BTC": 0.01, "ETH": 0.1, "SOL": 1.0, "XRP": 10.0, "BNB": 0.1, "DOGE": 100.0, "HYPE": 1.0}[h_coin]
+            sp_now = spots[h_coin][0]
+            if corridor > 0:
+                idx = h_p + (h_ask / corridor)
+                exact_c = (h_budget / idx) / corridor
+                lots_up = max(step_lot, round((int(exact_c / step_lot) + (1 if exact_c % step_lot > 0 else 0)) * step_lot, 2))
+                opt_cost = round(lots_up * h_ask, 2)
+                bet_usd = round(max(h_budget - opt_cost, 0), 2)
+                shares_no = bet_usd / h_p
+                fee_bybit = round(sp_now * 0.0003 * lots_up, 2)
+                pnl_flat = shares_no - h_budget - fee_bybit
+                pnl_break = (lots_up * corridor) - h_budget - fee_bybit
+                st.info(f"**#{idx_f} {h_coin} | Індекс = {idx:.4f}** | Коридор: **{USD}{corridor:,.2f}** | Біржа: **{lots_up} лотів ({USD}{opt_cost:.2f})** | Polymarket: **{USD}{bet_usd:.2f} ({shares_no:.1f} акц.)** | Флет: **{pnl_flat:+.2f}** | Пробій: **{pnl_break:+.2f}**")
 
 with t8:
     render_1d_hedge_tab(spots, ts)
