@@ -378,7 +378,7 @@ def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio):
             roi_flat = (pnl_flat / total_spent) * 100.0
             be_price = (strike + total_spent / lots) if c["is_up"] else (strike - total_spent / lots)
 
-            if best_opt is None or roi_flat > best_opt["roi_flat"]:
+                        if best_opt is None or roi_flat > best_opt["roi_flat"]:
                 best_opt = {
                     "label": f"{o['ex']}: {o['name']} ({USD}{ask_usd:.1f})",
                     "full_idx": full_idx, "lots": lots, "opt_cost": opt_cost,
