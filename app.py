@@ -244,7 +244,7 @@ def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio, sel_ass
             is_down = any(w in q.lower() for w in ("dip", "below", "drop", "↓"))
             if not (is_up or is_down):
                 continue
-            nums = re.findall(r"\$?([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]+)?|[0-9]+(?:\.[0-9]+)?)", q)
+            nums = re.findall(r"\$?(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)", q)
             target = next((float(n.replace(",", "")) for n in nums if 0.5 * spot <= float(n.replace(",", "")) <= 1.5 * spot and float(n.replace(",", "")) not in (2025, 2026, 2027)), None)
             if not target or (is_up and target <= spot * 1.015) or (is_down and target >= spot * 0.985):
                 continue
