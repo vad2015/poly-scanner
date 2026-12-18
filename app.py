@@ -205,7 +205,6 @@ def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio):
     h_db_api = "".join(["https://", "www.", "deribit", ".com/api/v2/public/"])
     h_bb_api = "".join(["https://", "api.", "bybit", ".com/v5/market/tickers?category=option&baseCoin="])
 
-    # Додаємо days=0 (сьогоднішній пул, що закривається завтра о 07:00 Київ), days=1 та days=2
     day_slugs = [(now_utc + timedelta(days=d)).strftime("%B-%d").lower() for d in (0, 1, 2)]
     slug_urls = [
         f"{h_pm_api}/events?slug=what-price-will-{c_name}-hit-on-{d_s}"
@@ -283,10 +282,15 @@ def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio):
             if sh_min_p <= no_price <= sh_max_p:
                 ev_url = f"{h_pm_web}/event/{slug}" if slug else h_pm_web
                 candidates.append({
-                    "asset": asset, "spot": spot, "is_up": is_up,
+                    "asset": asset,
+                    "spot": spot,
+                    "is_up": is_up,
                     "dir": "↑ Reach" if is_up else "↓ Dip",
-                    "target": target, "dist_pct": dist_pct,
-                    "no_price": no_price, "hours": hrs, "url": ev_url
+                    "target": target,
+                    "dist_pct": dist_pct,
+                    "no_price": no_price,
+                    "hours": hrs,
+                    "url": ev_url
                 })
 
     shield_rows = []
@@ -312,9 +316,12 @@ def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio):
                     continue
                 if 2.0 <= exp_hrs <= 76.0:
                     opts_list.append({
-                        "ex": "Bybit", "name": sym,
+                        "ex": "Bybit",
+                        "name": sym,
                         "type": "call" if parts[3] == "C" else "put",
-                        "strike": float(parts[2]), "ask_usd": float(ask_str), "exp_hrs": exp_hrs
+                        "strike": float(parts[2]),
+                        "ask_usd": float(ask_str),
+                        "exp_hrs": exp_hrs
                     })
         except Exception:
             pass
@@ -325,16 +332,22 @@ def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio):
                 exp_hrs = (inst["expiration_timestamp"] / 1000.0 - now_utc.timestamp()) / 3600.0
                 if 2.0 <= exp_hrs <= 76.0:
                     opts_list.append({
-                        "ex": "Deribit", "name": inst["instrument_name"],
-                        "type": inst.get("option_type"), "strike": float(inst["strike"]),
-                        "ask_usd": None, "exp_hrs": exp_hrs
+                        "ex": "Deribit",
+                        "name": inst["instrument_name"],
+                        "type": inst.get("option_type"),
+                        "strike": float(inst["strike"]),
+                        "ask_usd": None,
+                        "exp_hrs": exp_hrs
                     })
         except Exception:
             pass
         opt_cache[asset] = opts_list
 
     for c in sorted(candidates, key=lambda x: x["hours"]):
-        asset, spot, target, no_p = c["asset"], c["spot"], c["target"], c["no_price"]
+        asset = c["asset"]
+        spot = c["spot"]
+        target = c["target"]
+        no_p = c["no_price"]
         opt_type = "call" if c["is_up"] else "put"
         step_lot = step_map[asset]
         best_opt = None
@@ -378,12 +391,17 @@ def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio):
             roi_flat = (pnl_flat / total_spent) * 100.0
             be_price = (strike + total_spent / lots) if c["is_up"] else (strike - total_spent / lots)
 
-                        if best_opt is None or roi_flat > best_opt["roi_flat"]:
+            if best_opt is None or roi_flat > best_opt["roi_flat"]:
                 best_opt = {
                     "label": f"{o['ex']}: {o['name']} ({USD}{ask_usd:.1f})",
-                    "full_idx": full_idx, "lots": lots, "opt_cost": opt_cost,
-                    "shares": round(shares, 1), "bet_usd": bet_usd,
-                    "pnl_flat": pnl_flat, "roi_flat": roi_flat, "be_price": be_price
+                    "full_idx": full_idx,
+                    "lots": lots,
+                    "opt_cost": opt_cost,
+                    "shares": round(shares, 1),
+                    "bet_usd": bet_usd,
+                    "pnl_flat": pnl_flat,
+                    "roi_flat": roi_flat,
+                    "be_price": be_price
                 }
 
         if best_opt:
@@ -406,6 +424,7 @@ def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio):
     for r in shield_rows:
         r.pop("_roi", None)
     return shield_rows, len(candidates)
+
 
                 "Актив": f"{asset} ({USD}{spot:,.1f})",
                 "Ціль (1–2D)": f"{c['dir']} {USD}{target:,.0f}",
