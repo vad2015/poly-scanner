@@ -369,7 +369,7 @@ with t12:
             st.caption(f"Знайдено активних 1–2D рівнів Polymarket у вибраному діапазоні цін: **{cand_count}**.")
             if shield_rows:
                 st.success(f"Сформовано {len(shield_rows)} конфігурацій Тактичного Щита:")
-                st.dataframe(pd.DataFrame(shield_rows), use_container_width=True, hide_index=True, column_config={"Посилання": st.column_config.LinkColumn("Пул Polymarket", display_text="🔗 Відкрити")})
+                st.dataframe(shield_rows, use_container_width=True, hide_index=True, column_config={"Посилання": st.column_config.LinkColumn("Пул Polymarket", display_text="🔗 Відкрити")})
             else:
                 st.info("Зараз на коротких 1–2D пулах Polymarket немає відкритих рівнів у цьому ціновому коридорі.")
 
