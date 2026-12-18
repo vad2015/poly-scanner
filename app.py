@@ -435,11 +435,23 @@ with t12:
     sh_max_p = sc3.slider("Макс. No (¢)", 76, 92, 87, key="sh_max") / 100.0
     sh_ratio = sc4.slider("Частка опціону (%)", 30, 70, 45, step=5, key="sh_rat") / 100.0
 
-    if st.button("🔍 Знайти 1–2D Тактичний Щит (Bybit + Deribit)", type="primary", use_container_width=True, key="btn_shield_scan"):
+        if st.button("🔍 Знайти 1–2D Тактичний Щит (Bybit + Deribit)", type="primary", use_container_width=True, key="btn_shield_scan"):
         with st.spinner("Скануємо короткі пули Polymarket (до 48 год.) та стакани опціонів Bybit і Deribit..."):
-            shield_rows = run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio)
+            shield_rows, cand_count = run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio)
+            st.caption(f"Знайдено активних 1–2D рівнів Polymarket у вибраному діапазоні цін: **{cand_count}**.")
             if shield_rows:
-                st.success(f"Знайдено {len(shield_rows)} готових конфігурацій Тактичного Щита:")
+                st.success(f"Сформовано {len(shield_rows)} конфігурацій Тактичного Щита (відсортовано від найкращого прибутку у флеті):")
+                st.dataframe(
+                    pd.DataFrame(shield_rows),
+                    use_container_width=True,
+                    hide_index=True,
+                    column_config={
+                        "Посилання": st.column_config.LinkColumn("Пул Polymarket", display_text="🔗 Відкрити")
+                    }
+                )
+            else:
+                st.info("Зараз на коротких 1–2D пулах Polymarket немає відкритих рівнів у цьому ціновому коридорі.")
+
                 st.dataframe(
                     pd.DataFrame(shield_rows),
                     use_container_width=True,
