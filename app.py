@@ -203,8 +203,7 @@ def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio):
     h_db_api = "".join(["https://", "www.", "deribit", ".com/api/v2/public/"])
     h_bb_api = "".join(["https://", "api.", "bybit", ".com/v5/market/tickers?category=option&baseCoin="])
 
-    try:
-            ev_list = []
+    ev_list = []
     for q_url in [
         f"{h_pm_api}/events?active=true&closed=false&limit=200",
         f"{h_pm_api}/events?active=true&closed=false&limit=100&tag_slug=crypto"
@@ -215,10 +214,6 @@ def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio):
                 ev_list.extend(res)
         except Exception:
             pass
-
-    except Exception as e:
-        st.error(f"Помилка Polymarket: {e}")
-        return []
 
     for ev in ev_list:
         title = ev.get("title", "").lower()
