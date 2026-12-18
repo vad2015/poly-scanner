@@ -337,7 +337,7 @@ def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio):
             if not (c["hours"] - 1.5 <= o["exp_hrs"] <= 76.0):
                 continue
             strike = o["strike"]
-            if (c["is_up"] and not (spot * 0.99 <= strike < target)) or (not c["is_up"] and not (target < strike <= spot * 1.01)):
+            if (c["is_up"] and not (spot * 0.94 <= strike < target)) or (not c["is_up"] and not (target < strike <= spot * 1.06)):
                 continue
             corridor = abs(target - strike)
             if corridor <= 0:
@@ -378,7 +378,7 @@ def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio):
                     "pnl_flat": pnl_flat, "roi_flat": roi_flat, "be_price": be_price
                 }
 
-        if best_opt and best_opt["roi_flat"] > 2.5:
+        if best_opt and best_opt["roi_flat"] > 0.5:
             shield_rows.append({
                 "Актив": f"{asset} ({USD}{spot:,.1f})",
                 "Ціль (1–2D)": f"{c['dir']} {USD}{target:,.0f}",
