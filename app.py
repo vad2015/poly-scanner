@@ -194,8 +194,10 @@ with t9:
 with t10:
     render_stats_tab()
 def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio):
+    from datetime import timedelta
     now_utc = datetime.now(timezone.utc)
     candidates = []
+    seen_ids = set()
     hdrs = {"User-Agent": "Mozilla/5.0"}
 
     h_pm_api = "".join(["https://", "gamma-api.", "polymarket", ".com"])
@@ -203,11 +205,19 @@ def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio):
     h_db_api = "".join(["https://", "www.", "deribit", ".com/api/v2/public/"])
     h_bb_api = "".join(["https://", "api.", "bybit", ".com/v5/market/tickers?category=option&baseCoin="])
 
+    d1_str = (now_utc + timedelta(days=1)).strftime("%B-%d").lower()
+    d2_str = (now_utc + timedelta(days=2)).strftime("%B-%d").lower()
+    slug_urls = [
+        f"{h_pm_api}/events?slug=what-price-will-{c_name}-hit-on-{d_s}"
+        for c_name in ["bitcoin", "ethereum", "solana"]
+        for d_s in [d1_str, d2_str]
+    ]
+
     ev_list = []
     for q_url in [
         f"{h_pm_api}/events?active=true&closed=false&limit=200",
         f"{h_pm_api}/events?active=true&closed=false&limit=100&tag_slug=crypto"
-    ]:
+    ] + slug_urls:
         try:
             res = requests.get(q_url, headers=hdrs, timeout=10).json()
             if isinstance(res, list):
@@ -232,14 +242,17 @@ def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio):
 
         spot = spots[asset][0]
         for m in ev.get("markets", []):
-            if m.get("closed") or not m.get("active") or not m.get("endDate"):
+            m_id = m.get("id")
+            if m_id in seen_ids or m.get("closed") or not m.get("active") or not m.get("endDate"):
                 continue
+            seen_ids.add(m_id)
+
             try:
                 end_dt = datetime.fromisoformat(m["endDate"].replace("Z", "+00:00"))
                 hrs = (end_dt - now_utc).total_seconds() / 3600.0
             except Exception:
                 continue
-            if not (3.0 <= hrs <= 48.0):
+            if not (3.0 <= hrs <= 52.0):
                 continue
 
             q = f"{m.get('question', '')} {m.get('groupItemTitle', '')}"
@@ -259,7 +272,7 @@ def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio):
                 continue
 
             dist_pct = abs(target - spot) / spot * 100.0
-            if (is_up and target <= spot * 1.022) or (is_down and target >= spot * 0.978):
+            if (is_up and target <= spot * 1.018) or (is_down and target >= spot * 0.982):
                 continue
 
             try:
@@ -373,7 +386,7 @@ def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio):
                     "pnl_flat": pnl_flat, "roi_flat": roi_flat, "be_price": be_price
                 }
 
-        if best_opt and best_opt["roi_flat"] > 0.5:
+        if best_opt and best_opt["roi_flat"] > 0.1:
             shield_rows.append({
                 "Актив": f"{asset} ({USD}{spot:,.1f})",
                 "Ціль (1–2D)": f"{c['dir']} {USD}{target:,.0f}",
