@@ -209,7 +209,6 @@ def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio, sel_ass
         "BTC": ("bitcoin", "btc"), "ETH": ("ethereum", "eth"), "SOL": ("solana", "sol"),
         "XRP": ("xrp", "ripple"), "BNB": ("bnb", "binance"), "DOGE": ("doge", "dogecoin")
     }
-       # Замініть рядок day_slugs = ... та slug_urls = ... на:
     day_slugs = [(now_utc + timedelta(days=d)).strftime("%B-%d").lower() for d in (0, 1, 2, 3)]
     day_slugs_yr = [(now_utc + timedelta(days=d)).strftime("%B-%d-%Y").lower() for d in (0, 1, 2, 3)]
     week_slugs = [
@@ -223,9 +222,8 @@ def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio, sel_ass
         + [f"{h_pm_api}/events?slug=what-price-will-{c_n}-hit-{w_s}" for c_n in coins_full for w_s in week_slugs]
     )
 
-
     ev_list = []
-    for q_url in slug_urls + [f"{h_pm_api}/events?active=true&closed=false&limit=150&tag_slug=crypto", f"{h_pm_api}/events?active=true&closed=false&limit=200"]:
+    for q_url in slug_urls + [f"{h_pm_api}/events?active=true&closed=false&limit=150&tag_slug=crypto"]:
         try:
             res = requests.get(q_url, headers=hdrs, timeout=8).json()
             if isinstance(res, list):
@@ -258,7 +256,7 @@ def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio, sel_ass
                 continue
             nums = re.findall(r"\$?(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)", q)
             target = next((float(n.replace(",", "")) for n in nums if 0.5 * spot <= float(n.replace(",", "")) <= 1.5 * spot and float(n.replace(",", "")) not in (2025, 2026, 2027)), None)
-            if not target or (is_up and target <= spot * 1.015) or (is_down and target >= spot * 0.985):
+            if not target or (is_up and target <= spot * 1.003) or (is_down and target >= spot * 0.997):
                 continue
             try:
                 no_price = float(json.loads(m.get("outcomePrices", "[]"))[1])
@@ -266,15 +264,36 @@ def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio, sel_ass
                 continue
             if sh_min_p <= no_price <= sh_max_p:
                 ev_url = f"{h_pm_web}/event/{slug}" if slug else h_pm_web
-                candidates.append({"asset": asset, "spot": spot, "is_up": is_up, "dir": "↑ Reach" if is_up else "↓ Dip", "target": target, "dist_pct": abs(target - spot) / spot * 100.0, "no_price": no_price, "hours": hrs, "url": ev_url})
+                candidates.append({"asset": asset, "spot": spot, "is_up": is_up, "dir": "↑ Above/Reach" if is_up else "↓ Dip", "target": target, "dist_pct": abs(target - spot) / spot * 100.0, "no_price": no_price, "hours": hrs, "url": ev_url})
 
     shield_rows = []
     step_map = {"BTC": 0.01, "ETH": 0.1, "SOL": 1.0, "XRP": 10.0, "BNB": 0.1, "DOGE": 100.0}
     opt_cache = {}
+
     for asset in set(c["asset"] for c in candidates):
         opts_list = []
+        # 1. Швидкий запит усіх цін опціонів Deribit за 1 клік (BTC, ETH, SOL)
+        if asset in ("BTC", "ETH", "SOL"):
+            try:
+                db_res = requests.get(f"{h_db_api}get_book_summary_by_currency?currency={asset}&kind=option", headers=hdrs, timeout=7).json().get("result", [])
+                for item in db_res:
+                    sym = item.get("instrument_name", "")
+                    parts = sym.split("-")
+                    ask_c = item.get("ask_price")
+                    if len(parts) < 4 or not ask_c or float(ask_c) <= 0:
+                        continue
+                    try:
+                        exp_hrs = (datetime.strptime(parts[1] + " 08:00", "%d%b%y %H:%M").replace(tzinfo=timezone.utc) - now_utc).total_seconds() / 3600.0
+                    except Exception:
+                        continue
+                    if 2.0 <= exp_hrs <= 96.0:
+                        opts_list.append({"ex": "Deribit", "name": sym, "type": "call" if parts[3] == "C" else "put", "strike": float(parts[2]), "ask_usd": float(ask_c) * spots[asset][0], "exp_hrs": exp_hrs})
+            except Exception:
+                pass
+
+        # 2. Запит до Bybit V5 (якщо сервер не заблокований)
         try:
-            bb_res = requests.get(f"{h_bb_api}{asset}", headers=hdrs, timeout=7).json().get("result", {}).get("list", [])
+            bb_res = requests.get(f"{h_bb_api}{asset}", headers=hdrs, timeout=6).json().get("result", {}).get("list", [])
             for item in bb_res:
                 parts = item.get("symbol", "").split("-")
                 ask_str = item.get("ask1Price", "")
@@ -284,19 +303,10 @@ def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio, sel_ass
                     exp_hrs = (datetime.strptime(parts[1] + " 08:00", "%d%b%y %H:%M").replace(tzinfo=timezone.utc) - now_utc).total_seconds() / 3600.0
                 except Exception:
                     continue
-                if 2.0 <= exp_hrs <= 76.0:
+                if 2.0 <= exp_hrs <= 96.0:
                     opts_list.append({"ex": "Bybit", "name": item["symbol"], "type": "call" if parts[3] == "C" else "put", "strike": float(parts[2]), "ask_usd": float(ask_str), "exp_hrs": exp_hrs})
         except Exception:
             pass
-        if asset in ("BTC", "ETH", "SOL"):
-            try:
-                insts = requests.get(f"{h_db_api}get_instruments?currency={asset}&kind=option&expired=false", headers=hdrs, timeout=6).json().get("result", [])
-                for inst in insts:
-                    exp_hrs = (inst["expiration_timestamp"] / 1000.0 - now_utc.timestamp()) / 3600.0
-                    if 2.0 <= exp_hrs <= 76.0:
-                        opts_list.append({"ex": "Deribit", "name": inst["instrument_name"], "type": inst.get("option_type"), "strike": float(inst["strike"]), "ask_usd": None, "exp_hrs": exp_hrs})
-            except Exception:
-                pass
         opt_cache[asset] = opts_list
 
     for c in sorted(candidates, key=lambda x: x["hours"]):
@@ -305,43 +315,37 @@ def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio, sel_ass
         step_lot = step_map.get(asset, 1.0)
         best_opt = None
         dec = 4 if spot < 2 else (2 if spot < 100 else 0)
+
         for o in opt_cache.get(asset, []):
-            if o["type"] != opt_type or not (c["hours"] - 1.5 <= o["exp_hrs"] <= 76.0):
+            if o["type"] != opt_type or not (c["hours"] - 2.0 <= o["exp_hrs"] <= 96.0):
                 continue
             strike = o["strike"]
-            if (c["is_up"] and not (spot * 0.94 <= strike < target)) or (not c["is_up"] and not (target < strike <= spot * 1.06)):
+            if (c["is_up"] and not (spot * 0.88 <= strike < target)) or (not c["is_up"] and not (target < strike <= spot * 1.12)):
                 continue
             corridor = abs(target - strike)
             if corridor <= 0:
                 continue
             ask_usd = o["ask_usd"]
-            if ask_usd is None:
-                try:
-                    ask_coin = requests.get(f"{h_db_api}get_order_book?instrument_name={o['name']}&depth=1", headers=hdrs, timeout=4).json().get("result", {}).get("best_ask_price")
-                    if not ask_coin:
-                        continue
-                    ask_usd = float(ask_coin) * spot
-                    o["ask_usd"] = ask_usd
-                except Exception:
-                    continue
             full_idx = no_p + (ask_usd / corridor)
             raw_shares = sh_budget / (no_p + sh_ratio * (ask_usd / corridor))
             lots = max(step_lot, round(round(((raw_shares / corridor) * sh_ratio) / step_lot) * step_lot, 2))
             opt_cost = round(lots * ask_usd, 2)
             fee_est = round(spot * 0.0003 * lots, 2)
-            # Якщо 1 мінімальний лот дорожчий за бюджет, автоматично збільшуємо бюджет розрахунку під 1 мінімальний лот
             eff_budget = max(sh_budget, opt_cost + fee_est + 15.0)
             bet_usd = round(eff_budget - opt_cost - fee_est, 2)
-
             shares = bet_usd / no_p
             total_spent = bet_usd + opt_cost + fee_est
             pnl_flat = shares - total_spent
             roi_flat = (pnl_flat / total_spent) * 100.0
             be_price = (strike + total_spent / lots) if c["is_up"] else (strike - total_spent / lots)
             if best_opt is None or roi_flat > best_opt["roi_flat"]:
-                best_opt = {"label": f"{o['ex']}: {o['name']} ({USD}{ask_usd:.3f})", "full_idx": full_idx, "lots": lots, "opt_cost": opt_cost, "shares": round(shares, 1), "bet_usd": bet_usd, "pnl_flat": pnl_flat, "roi_flat": roi_flat, "be_price": be_price}
+                best_opt = {"label": f"{o['ex']}: {o['name']} ({USD}{ask_usd:.2f})", "full_idx": full_idx, "lots": lots, "opt_cost": opt_cost, "shares": round(shares, 1), "bet_usd": bet_usd, "pnl_flat": pnl_flat, "roi_flat": roi_flat, "be_price": be_price}
+
         if best_opt:
             shield_rows.append({"Актив": f"{asset} ({USD}{spot:,.{dec}f})", "Ціль (1–2D)": f"{c['dir']} {USD}{target:,.{dec}f}", "Запас": f"{c['dist_pct']:.1f}%", "Час": f"{c['hours']:.1f} год.", "No (PM)": f"{no_p*100:.1f}¢", "Опціон Щита (Біржа)": best_opt["label"], "Індекс": f"{best_opt['full_idx']:.3f}", "Пропорція": f"{best_opt['shares']} No ({USD}{best_opt['bet_usd']:.1f}) + {best_opt['lots']} лот ({USD}{best_opt['opt_cost']:.1f})", "Флет": f"{USD}{best_opt['pnl_flat']:+.2f} ({best_opt['roi_flat']:+.1f}%)", "Беззбиток": f"{USD}{best_opt['be_price']:,.{dec}f}", "Посилання": c["url"], "_roi": best_opt["roi_flat"]})
+        else:
+            raw_sh = round(sh_budget / no_p, 1)
+            shield_rows.append({"Актив": f"{asset} ({USD}{spot:,.{dec}f})", "Ціль (1–2D)": f"{c['dir']} {USD}{target:,.{dec}f}", "Запас": f"{c['dist_pct']:.1f}%", "Час": f"{c['hours']:.1f} год.", "No (PM)": f"{no_p*100:.1f}¢", "Опціон Щита (Біржа)": "⚠️ Підберіть опціон на Bybit вручну", "Індекс": "—", "Пропорція": f"{raw_sh} No ({USD}{sh_budget:.0f})", "Флет": f"+{USD}{raw_sh - sh_budget:.2f} (без опц.)", "Беззбиток": "—", "Посилання": c["url"], "_roi": -999.0})
 
     shield_rows.sort(key=lambda x: x["_roi"], reverse=True)
     for r in shield_rows:
