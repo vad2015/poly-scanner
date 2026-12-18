@@ -329,9 +329,10 @@ def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio, sel_ass
             lots = max(step_lot, round(round(((raw_shares / corridor) * sh_ratio) / step_lot) * step_lot, 2))
             opt_cost = round(lots * ask_usd, 2)
             fee_est = round(spot * 0.0003 * lots, 2)
-            bet_usd = round(max(sh_budget - opt_cost - fee_est, 0), 2)
-            if bet_usd < 10.0:
-                continue
+            # Якщо 1 мінімальний лот дорожчий за бюджет, автоматично збільшуємо бюджет розрахунку під 1 мінімальний лот
+            eff_budget = max(sh_budget, opt_cost + fee_est + 15.0)
+            bet_usd = round(eff_budget - opt_cost - fee_est, 2)
+
             shares = bet_usd / no_p
             total_spent = bet_usd + opt_cost + fee_est
             pnl_flat = shares - total_spent
