@@ -205,21 +205,21 @@ def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio):
     h_db_api = "".join(["https://", "www.", "deribit", ".com/api/v2/public/"])
     h_bb_api = "".join(["https://", "api.", "bybit", ".com/v5/market/tickers?category=option&baseCoin="])
 
-    d1_str = (now_utc + timedelta(days=1)).strftime("%B-%d").lower()
-    d2_str = (now_utc + timedelta(days=2)).strftime("%B-%d").lower()
+    # Додаємо days=0 (сьогоднішній пул, що закривається завтра о 07:00 Київ), days=1 та days=2
+    day_slugs = [(now_utc + timedelta(days=d)).strftime("%B-%d").lower() for d in (0, 1, 2)]
     slug_urls = [
         f"{h_pm_api}/events?slug=what-price-will-{c_name}-hit-on-{d_s}"
         for c_name in ["bitcoin", "ethereum", "solana"]
-        for d_s in [d1_str, d2_str]
+        for d_s in day_slugs
     ]
 
     ev_list = []
-    for q_url in [
-        f"{h_pm_api}/events?active=true&closed=false&limit=200",
-        f"{h_pm_api}/events?active=true&closed=false&limit=100&tag_slug=crypto"
-    ] + slug_urls:
+    for q_url in slug_urls + [
+        f"{h_pm_api}/events?active=true&closed=false&limit=150&tag_slug=crypto",
+        f"{h_pm_api}/events?active=true&closed=false&limit=200"
+    ]:
         try:
-            res = requests.get(q_url, headers=hdrs, timeout=10).json()
+            res = requests.get(q_url, headers=hdrs, timeout=8).json()
             if isinstance(res, list):
                 ev_list.extend(res)
         except Exception:
@@ -252,7 +252,7 @@ def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio):
                 hrs = (end_dt - now_utc).total_seconds() / 3600.0
             except Exception:
                 continue
-            if not (3.0 <= hrs <= 52.0):
+            if not (2.0 <= hrs <= 54.0):
                 continue
 
             q = f"{m.get('question', '')} {m.get('groupItemTitle', '')}"
@@ -272,7 +272,7 @@ def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio):
                 continue
 
             dist_pct = abs(target - spot) / spot * 100.0
-            if (is_up and target <= spot * 1.018) or (is_down and target >= spot * 0.982):
+            if (is_up and target <= spot * 1.015) or (is_down and target >= spot * 0.985):
                 continue
 
             try:
@@ -386,8 +386,27 @@ def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio):
                     "pnl_flat": pnl_flat, "roi_flat": roi_flat, "be_price": be_price
                 }
 
-        if best_opt and best_opt["roi_flat"] > -5.0:
+        if best_opt:
             shield_rows.append({
+                "Актив": f"{asset} ({USD}{spot:,.1f})",
+                "Ціль (1–2D)": f"{c['dir']} {USD}{target:,.0f}",
+                "Запас": f"{c['dist_pct']:.1f}%",
+                "Час": f"{c['hours']:.1f} год.",
+                "No (PM)": f"{no_p*100:.1f}¢",
+                "Опціон Щита (Біржа)": best_opt["label"],
+                "Індекс": f"{best_opt['full_idx']:.3f}",
+                "Пропорція": f"{best_opt['shares']} No ({USD}{best_opt['bet_usd']:.1f}) + {best_opt['lots']} лот ({USD}{best_opt['opt_cost']:.1f})",
+                "Флет": f"{USD}{best_opt['pnl_flat']:+.2f} ({best_opt['roi_flat']:+.1f}%)",
+                "Беззбиток": f"{USD}{best_opt['be_price']:,.0f}",
+                "Посилання": c["url"],
+                "_roi": best_opt["roi_flat"]
+            })
+
+    shield_rows.sort(key=lambda x: x["_roi"], reverse=True)
+    for r in shield_rows:
+        r.pop("_roi", None)
+    return shield_rows, len(candidates)
+
                 "Актив": f"{asset} ({USD}{spot:,.1f})",
                 "Ціль (1–2D)": f"{c['dir']} {USD}{target:,.0f}",
                 "Запас": f"{c['dist_pct']:.1f}%",
