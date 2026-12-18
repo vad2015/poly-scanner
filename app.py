@@ -386,7 +386,7 @@ def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio):
                     "pnl_flat": pnl_flat, "roi_flat": roi_flat, "be_price": be_price
                 }
 
-        if best_opt and best_opt["roi_flat"] > 0.1:
+        if best_opt and best_opt["roi_flat"] > -5.0:
             shield_rows.append({
                 "Актив": f"{asset} ({USD}{spot:,.1f})",
                 "Ціль (1–2D)": f"{c['dir']} {USD}{target:,.0f}",
