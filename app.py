@@ -250,7 +250,7 @@ def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio, sel_ass
                 hrs = (datetime.fromisoformat(m["endDate"].replace("Z", "+00:00")) - now_utc).total_seconds() / 3600.0
             except Exception:
                 continue
-            if not (2.0 <= hrs <= 76.0):
+            if not (2.0 <= hrs <= 78.0):
                 continue
             q = f"{m.get('question', '')} {m.get('groupItemTitle', '')}"
             is_up = any(w in q.lower() for w in ("reach", "above", "hit", "↑"))
