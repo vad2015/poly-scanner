@@ -209,8 +209,21 @@ def run_tactical_shield_scanner(sh_budget, sh_min_p, sh_max_p, sh_ratio, sel_ass
         "BTC": ("bitcoin", "btc"), "ETH": ("ethereum", "eth"), "SOL": ("solana", "sol"),
         "XRP": ("xrp", "ripple"), "BNB": ("bnb", "binance"), "DOGE": ("doge", "dogecoin")
     }
-    day_slugs = [(now_utc + timedelta(days=d)).strftime("%B-%d").lower() for d in (0, 1, 2)]
-    slug_urls = [f"{h_pm_api}/events?slug=what-price-will-{c_n}-hit-on-{d_s}" for c_n in ("bitcoin", "ethereum", "solana", "xrp", "bnb", "dogecoin") for d_s in day_slugs]
+       # Замініть рядок day_slugs = ... та slug_urls = ... на:
+    day_slugs = [(now_utc + timedelta(days=d)).strftime("%B-%d").lower() for d in (0, 1, 2, 3)]
+    week_slugs = [
+        f"{(now_utc - timedelta(days=offset)).strftime('%B-%d').lower()}-{(now_utc - timedelta(days=offset) + timedelta(days=6)).strftime('%d')}"
+        for offset in range(0, 7)
+    ]
+    slug_urls = [
+        f"{h_pm_api}/events?slug=what-price-will-{c_name}-hit-on-{d_s}"
+        for c_name in ("bitcoin", "ethereum", "solana", "xrp", "bnb", "dogecoin")
+        for d_s in day_slugs
+    ] + [
+        f"{h_pm_api}/events?slug=what-price-will-{c_name}-hit-{w_s}"
+        for c_name in ("bitcoin", "ethereum", "solana", "xrp", "bnb", "dogecoin")
+        for w_s in week_slugs
+    ]
 
     ev_list = []
     for q_url in slug_urls + [f"{h_pm_api}/events?active=true&closed=false&limit=150&tag_slug=crypto", f"{h_pm_api}/events?active=true&closed=false&limit=200"]:
